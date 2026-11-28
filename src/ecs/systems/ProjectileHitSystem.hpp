@@ -30,9 +30,10 @@ struct ProjectileHitSystem : System {
             if (r.has<Enemy>(target))
             {
                 auto& enemy = r.get<Enemy>(target);
+                auto& tag   = r.get<Tag>(target);
                 enemy.health = std::max(0, enemy.health - 10);
                 
-                TraceLog(LOG_DEBUG, "Hit enemy, health: %d", enemy.health);
+                TraceLog(LOG_DEBUG, "Hit enemy, uuid: %s, health: %d", tag.uuid.c_str(), enemy.health);
                 if (enemy.health <= 0) 
                     r.destroy(target);
             }

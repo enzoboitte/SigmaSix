@@ -6,6 +6,7 @@
 #include <variant>
 
 // Composants = données pures, sans logique.
+struct Tag                  { std::string uuid; };
 struct Transform2D          { float x = 0, y = 0, angle = 0; int z = 0; };
 struct PreviousTransform2D  { float x = 0, y = 0; };            // position au pas physique précédent
 struct RenderTransform2D    { float x = 0, y = 0, angle = 0; }; // position interpolée pour l'affichage
@@ -22,4 +23,4 @@ struct Wall                 {};
 
 
 // Type of component
-struct Enemy { int health = 100; };
+struct Enemy                { int health = 100; };

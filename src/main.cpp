@@ -67,7 +67,15 @@ int main()
     Registry reg;
 
     const Entity player = makePlayer(reg, 400, 300);
-    makeEnemy(reg, 200, 150);
+    
+    for (int x = 0; x < 800; x += 20) 
+    {
+        for (int y = 0; y < 600; y += 20)
+        {
+            makeEnemy(reg, x, y);
+        }    
+    }
+    
     makeWall(reg, 400, 580, 800, 20);
     const Entity cam    = makeCamera(reg, 400, 300, player);
 
