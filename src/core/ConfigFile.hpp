@@ -4,6 +4,12 @@
 #include <string>
 
 // Valeurs par défaut = utilisées si le fichier ou la clé manque.
+struct SigmaConfigDebug
+{
+    bool showFps = false;
+    int logLvl   = 7;
+};
+
 struct SigmaConfigWindow
 {
     int         width  = 800;
@@ -19,6 +25,7 @@ struct SigmaConfigAudio
 
 struct SigmaConfig
 {
+    SigmaConfigDebug  debug;
     SigmaConfigWindow window;
     SigmaConfigAudio  audio;
 };
@@ -33,6 +40,8 @@ public:
         if (!ok) TraceLog(LOG_WARNING, "Config: %s", error.c_str());
         
         const yaml::Node& w = doc["Window"];
+        data.debug.showFps = static_cast<bool>(w["ShowFps"].asBool(data.debug.showFps));
+        data.debug.logLvl  = static_cast<int>(w["Log_Lvl"].asInt(data.debug.logLvl));
         data.window.width  = static_cast<int>(w["Width"].asInt(data.window.width));
         data.window.height = static_cast<int>(w["Height"].asInt(data.window.height));
         data.window.title  = w["Title"].asString(data.window.title);

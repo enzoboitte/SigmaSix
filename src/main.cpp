@@ -12,7 +12,7 @@
 #define NOGDI   // Rectangle…
 #define NOUSER  // CloseWindow, ShowCursor…
 #endif
-#include <nbnet.h>
+//#include <nbnet.h>
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -47,6 +47,7 @@ int main()
     SetTargetFPS(cfg.window.fps);
     InitAudioDevice();
     SetMasterVolume(cfg.audio.volume / 100.f);
+    SetTraceLogLevel(LOG_ALL);
 
     // ── 2. UI ───────────────────────────────────────────────────────────────
     ui::loadStyles("assets/ui/styles.yml");

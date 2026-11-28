@@ -1,4 +1,5 @@
 #pragma once
+#include "raylib.h"
 #include <SigmaSix/core/System.hpp>
 #include <SigmaSix/components/Components.hpp>
 #include <SigmaSix/ecs/systems/CollisionSystem.hpp>
@@ -25,7 +26,17 @@ struct ProjectileHitSystem : System {
 
             if (projectile == NULL_ENTITY) continue;
             if (r.get<Projectile>(projectile).owner == target) continue;
-
+            
+            if (r.has<Enemy>(target))
+            {
+                auto& enemy = r.get<Enemy>(target);
+                enemy.health = std::max(0, enemy.health - 10);
+                
+                TraceLog(LOG_DEBUG, "Hit enemy, health: %d", enemy.health);
+                if (enemy.health <= 0) 
+                    r.destroy(target);
+            }
+            
             projectilesToDestroy.push_back(projectile);
         }
 

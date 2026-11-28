@@ -23,6 +23,7 @@ inline Entity makeEnemy(Registry& r, float x, float y)
     Entity e = makeBody(r, x, y, 32, 32, RED);
     // disable collision for the enemy
     r.get<Collider>(e).isTrigger = true;
+    r.add<Enemy>(e, Enemy{ .health = 100 });
     return e;
 }
 inline Entity makeWall(Registry& r, float x, float y, float w, float h) {
