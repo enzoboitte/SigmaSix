@@ -1,332 +1,231 @@
 #version 330
 
-// Trace de sang rapide dans une direction donnée : série de taches de tailles variées
-// qui s'étirent le long de la direction et disparaissent progressivement.
-// Centre transparent. À dessiner en plein écran (DrawRectangle 0,0,w,h WHITE) dans BeginShaderMode.
 out vec4 finalColor;
 
-uniform vec2  uResolution;   // taille du framebuffer en pixels (GetRenderWidth/Height)
-uniform float uIntensity;    // 0 = aucune trace, 1 = maximum
-uniform float uTime;         // GetTime() : contrôle la disparition progressive
-uniform float uSeed;         // change la disposition des taches
-uniform vec2  uDirection;    // direction de la trace (x,y) normalisée ou non
+uniform vec2  uResolution;
+uniform float uIntensity;   // 0..1
+uniform float uTime;        // temps écoulé depuis le kill
+uniform float uSeed;
+uniform vec2  uDirection;   // direction de projection
 
-// uSeed décale tout l'aléatoire.
-float hash(vec2 p) {
+float hash21(vec2 p) {
     p += fract(uSeed * vec2(0.1031, 0.1123)) * 97.0;
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
 }
 
-float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
+vec2 hash22(vec2 p) {
+    float n = hash21(p);
+    return vec2(n, hash21(p + n * 19.37 + vec2(3.1, 7.7)));
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+    return mix(
+        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+        u.y
+    );
 }
 
 float fbm(vec2 p) {
-    float v = 0.0, a = 0.5;
-    for (int k = 0; k < 4; k++) { v += a * noise(p); p *= 2.0; a *= 0.5; }
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+        v += a * vnoise(p);
+        p = rot * p * 2.03;
+        a *= 0.5;
+    }
     return v;
 }
 
-// Projection d'un point sur la direction : retourne (parallèle_perp, perpendiculaire).
-// dir doit être normalisé.
-vec2 projectDir(vec2 p, vec2 dir) {
-    float d = dot(p, dir);
-    return vec2(d, length(p - dir * d));
+float staggeredFade(float rnd, float age, float startDelay, float endTime, float softWindow) {
+    float batch = mix(rnd, floor(rnd * 6.0 + 0.5) / 6.0, 0.45);
+    float fadeStart = mix(startDelay, endTime - softWindow, batch);
+    return 1.0 - smoothstep(fadeStart, fadeStart + softWindow, age);
 }
 
-// Taches de sang le long de la direction, tailles variées, fading progressif.
-// q : coordonnées centrées au milieu de l'écran.
-// dir : direction de la trace normalisée.
-// Retourne (masque, netteté).
-vec2 trailStains(vec2 q, vec2 dir, float scale, float density, float rMin, float rMax, float seed, float age) {
-    vec2 id = floor(q * scale);
-    float m = 0.0, sharp = 1.0;
-    for (int y = -1; y <= 1; y++)
-    for (int x = -1; x <= 1; x++) {
-        vec2 c = id + vec2(x, y);
-        float h = hash(c + seed);
-        // Position du centre de la tache dans l'espace q
-        vec2 center = (c + 0.5 + (vec2(hash(c + seed + 1.3), hash(c + seed + 7.1)) - 0.5) * 0.8) / scale;
-        
-        // Projection du centre sur la direction (depuis le centre de l'écran)
-        vec2 proj = projectDir(center, dir);
-        float along = proj.x;
-        float perp = proj.y;
+float scatterLayer(
+    vec2 q,
+    vec2 dir,
+    vec2 perpDir,
+    float reach,
+    float age,
+    float intensity,
+    float gridScale,
+    float rStart,
+    float rEnd,
+    float spreadStart,
+    float spreadEnd,
+    float densityBase,
+    float softness,
+    float layerSeed
+) {
+    float along = dot(q, dir);
+    float perp  = dot(q, perpDir);
 
-        // Limiter les taches à une zone le long de la direction
-        // along doit être positif (dans la direction) et pas trop loin
-        float maxAlong = 0.4 + 0.6 * age;
-        if (along < 0.0 || along > maxAlong) continue;
+    if (along < -0.10 || along > reach + 0.22) return 0.0;
 
-        // Arrondi progressif à la fin de la traînée
-        float alongPos = smoothstep(0.0, 1.0, along / maxAlong);
-        // Le bout de la traînée s'arrondit : fade sur les dernières 20%
-        float tipRound = 1.0 - smoothstep(0.75, 1.0, alongPos);
-        // Étirement spatial pour l'effet arrondi
-        float tipDist = 1.0 - alongPos;
-        float tipStretch = mix(1.0, 2.0, pow(tipDist, 1.5));
-        // Concentration le long de la direction : bande étroite perpendiculaire
-        float perpBand = 1.0 - smoothstep(0.0, 0.15, abs(perp));
-        
-        // Densité : moins de taches au centre, plus vers la fin
-        float densityMod = mix(0.2, 1.0, alongPos); // 0.2x au centre, 1x à la fin
-        float prob = density * densityMod * perpBand;
-        
-        // Fading : chaque tache disparaît à un moment différent basé sur son hash h
-        // h détermine quand la tache disparaît : taches avec h faible disparaissent en premier
-        float fade = clamp((prob - h) / 0.08, 0.0, 1.0);
-        // Apparition brutale (effet splash) au début
-        float splashAppear = smoothstep(0.0, 0.05, age);
-        // Disparition progressive tache par tache : chaque tache a un "temps de mort" unique
-        float deathTime = mix(0.5, 5.5, h); // taches avec h=0 meurent à 0.5s, h=1 à 5.5s
-        float fadeOut = 1.0 - smoothstep(deathTime - 0.5, deathTime + 0.5, age);
-        fade *= splashAppear * fadeOut * tipRound;
-        if (fade <= 0.01) continue;
+    // Splash quasi instantané (~0.08s) avec léger overshoot balistique
+    float trailDur = 0.085;
 
-        float r = mix(rMin, rMax, hash(c + seed + 3.7));
-        // Déformation : les taches sont étirées dans la direction du mouvement
-        vec2 d = q - center;
-        vec2 dProj = projectDir(d, dir);
-        // Étirement dans la direction : les taches s'allongent le long de la trace
-        // + arrondi à la fin de la traînée
-        float stretch = (1.0 + 3.0 * age * smoothstep(0.0, 0.5, abs(dProj.x) / 0.5)) * tipStretch;
-        // Déformation wobble plus douce pour effet d'éclaboussure
-        float wobble = noise(dProj / r * 1.2 + h * 50.0) - 0.5;
-        // Distance normalisée : étirée dans la direction, normale perpendiculairement
-        float k = sqrt(pow(dProj.x / r * stretch, 2.0) + pow(dProj.y / r + wobble * 0.3, 2.0));
-        // Bord plus doux : taches plus arrondies, moins nettes
-        float blur = mix(0.15, 0.45, hash(c + seed + 5.9));
-        float opacity = 0.8 + 0.2 * hash(c + seed + 6.1);
-        float v = (1.0 - smoothstep(1.0 - blur, 1.0 + blur * 0.5, k)) * fade * opacity;
-        if (v > m) { m = v; sharp = 0.0; }
+    float tRaw = clamp(along / max(reach, 0.0001), 0.0, 1.0);
+    float asymWarp = (fbm(vec2(tRaw * 4.5 + layerSeed, uSeed * 1.9)) - 0.5) * 0.60;
+    float spread = mix(spreadStart, spreadEnd, pow(tRaw, 1.25)) * max(0.35, 1.0 + asymWarp);
+
+    vec2 uvDir = vec2(along / max(reach, 0.0001), perp / max(spread, 0.001));
+    vec2 cellId = floor(uvDir * gridScale);
+
+    float acc = 0.0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 c = cellId + vec2(float(dx), float(dy));
+            float rnd = hash21(c + vec2(layerSeed, layerSeed * 1.7));
+            vec2 jitter = hash22(c + vec2(layerSeed * 3.1, 13.7)) - 0.5;
+
+            float uAlong = (c.x + 0.5 + jitter.x * 1.15) / gridScale;
+            float uPerp  = (c.y + 0.5 + jitter.y * 1.15) / gridScale;
+
+            float wave = (fbm(vec2(uAlong * 3.8 + layerSeed, uSeed * 2.3)) - 0.5) * 0.45 * pow(uAlong, 0.7);
+            uPerp += wave;
+
+            if (uAlong < 0.0 || uAlong > 1.08) continue;
+
+            // Claque très rapide (0 -> 85 ms)
+            float dropAppearTime = uAlong * trailDur;
+            float dropAppear = smoothstep(dropAppearTime, dropAppearTime + 0.015, age);
+            if (dropAppear <= 0.001) continue;
+
+            float prob = densityBase * mix(0.40, 1.25, pow(uAlong, 1.15)) * (0.45 + 0.55 * intensity);
+            float edgeNoise = (vnoise(vec2(uAlong * 8.0 + rnd * 5.0, uSeed)) - 0.5) * 0.75;
+            float latFalloff = exp(-pow(uPerp, 2.0) * max(0.60, 1.40 + edgeNoise));
+            if (rnd > prob * latFalloff) continue;
+
+            vec2 dropPos = dir * (uAlong * reach) + perpDir * (uPerp * spread);
+
+            float sizeCurve = mix(rStart, rEnd, pow(uAlong, 1.45));
+            float sizeVar = mix(0.45, mix(1.4, 2.1, uAlong), hash21(c + vec2(41.2, layerSeed)));
+            float radius = sizeCurve * sizeVar;
+
+            vec2 d = q - dropPos;
+            float dAlong = dot(d, dir);
+            float dPerp  = dot(d, perpDir);
+            float stretch = mix(1.15, 1.65, uAlong);
+            float warp = (fbm(q * 36.0 + rnd * 25.0) - 0.5) * 0.55 * radius;
+            float dist = length(vec2(dAlong / (radius * stretch), (dPerp + warp) / radius));
+
+            float vanishRnd = hash21(c + vec2(83.7, layerSeed * 2.3));
+            float fadeOut = staggeredFade(vanishRnd, age, 2.5, 12.0, 1.4);
+
+            float dropMask = (1.0 - smoothstep(0.05, 1.0 + softness, dist)) * dropAppear * fadeOut;
+            acc = max(acc, dropMask);
+        }
     }
-    return vec2(m, sharp);
-}
 
-// Gouttelettes projetées perpendiculairement à la direction (effet d'éclaboussure latérale).
-float splashes(vec2 q, vec2 dir, float scale, float density, float rMin, float rMax, float seed, float age) {
-    vec2 id = floor(q * scale);
-    float m = 0.0;
-    for (int y = -1; y <= 1; y++)
-    for (int x = -1; x <= 1; x++) {
-        vec2 c = id + vec2(x, y);
-        float h = hash(c + seed + 23.0);
-        vec2 center = (c + 0.5 + (vec2(hash(c + seed + 25.3), hash(c + seed + 31.1)) - 0.5) * 0.8) / scale;
-        vec2 proj = projectDir(center, dir);
-        float along = proj.x;
-        float perp = proj.y;
-
-        // Limiter aux gouttelettes dans la direction
-        float maxAlong = 0.4 + 0.6 * age;
-        if (along < 0.0 || along > maxAlong) continue;
-
-        // Arrondi progressif à la fin de la traînée
-        float alongPos = smoothstep(0.0, 1.0, along / maxAlong);
-        float tipRound = 1.0 - smoothstep(0.75, 1.0, alongPos);
-
-        // Gouttelettes latérales : plus fréquentes vers la fin de la trace
-        float densityMod = mix(0.1, 1.0, alongPos);
-        // Les éclaboussures sont plus dispersées perpendiculairement
-        float perpBand = 1.0 - smoothstep(0.0, 0.20, abs(perp));
-        float prob = density * densityMod * perpBand;
-        float fade = clamp((prob - h) / 0.06, 0.0, 1.0);
-        float splashAppear = smoothstep(0.0, 0.05, age);
-        float deathTime = mix(0.5, 5.5, h);
-        float fadeOut = 1.0 - smoothstep(deathTime - 0.5, deathTime + 0.5, age);
-        fade *= splashAppear * fadeOut * tipRound;
-        if (fade <= 0.01) continue;
-
-        float r = mix(rMin, rMax * 0.5, h);
-        // Ajouter une déformation irrégulière pour un effet plus naturel
-        float deform = noise(center * 20.0 + h * 10.0) * 0.3;
-        float k = length((q - center) / (r * (1.0 + deform)));
-        // Bord plus doux avec variation aléatoire
-        float blur = mix(0.05, 0.20, h);
-        float v = (1.0 - smoothstep(blur * 0.5, blur, k)) * fade * 0.6;
-        m = max(m, v);
-    }
-    return m;
+    return acc;
 }
 
 void main() {
     float intensity = clamp(uIntensity, 0.0, 1.0);
-    if (intensity <= 0.0) discard;
+    if (intensity <= 0.001) discard;
+
+    float maxLife = 13.5;
+    if (uTime <= 0.0 || uTime >= maxLife) discard;
 
     vec2 pix = gl_FragCoord.xy;
     float minSide = min(uResolution.x, uResolution.y);
-    vec2 center = uResolution * 0.5;
-    vec2 q = (pix - center) / minSide; // coordonnées centrées, normalisées par le petit côté
+    vec2 screenCenter = uResolution * 0.5;
+    vec2 q = (pix - screenCenter) / minSide;
 
-    // Direction normalisée
-    vec2 dir = normalize(uDirection);
+    // Décommente si +Y pointe vers le bas dans ton jeu :
+    // q.y = -q.y;
 
-    // Age de la trace : commence à 0, augmente avec le temps
-    float age = uTime;
-    float life = 12.0; // durée de vie en secondes
-    // Splash initial : apparition brutale puis décroissance progressive lente
-    float lifeFade = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(life * 0.5, life, age));
-    if (lifeFade <= 0.0) discard;
+    float dirLen = length(uDirection);
+    vec2 dir = (dirLen > 0.0001) ? (uDirection / dirLen) : vec2(1.0, 0.0);
+    vec2 perpDir = vec2(-dir.y, dir.x);
 
-    float reach = mix(0.05, 0.30, intensity); // étendue de la trace
+    float reach = mix(0.14, 0.34, intensity);
 
-    // 1. Taches principales le long de la direction (grandes)
-    vec2 bigS = trailStains(q, dir, 8.0, 0.20 + 0.70 * intensity, 0.015, 0.060, 11.0, age);
+    // 1. Mini-taches dès le départ
+    float microDrops = scatterLayer(
+        q, dir, perpDir, reach, uTime, intensity,
+        13.0, 0.0015, 0.0085, 0.020, 0.12, 0.95, 0.45, 11.0
+    );
 
-    // 2. Taches moyennes
-    vec2 midS = trailStains(q, dir, 20.0, 0.25 + 0.55 * intensity, 0.006, 0.025, 29.0, age);
+    // 2. Gouttes moyennes
+    float midDrops = scatterLayer(
+        q, dir, perpDir, reach, uTime, intensity,
+        7.5, 0.0035, 0.022, 0.030, 0.16, 0.75, 0.55, 29.0
+    );
 
-    // 3. Petites taches / éclaboussures
-    vec2 smallS = trailStains(q, dir, 35.0, 0.30 + 0.60 * intensity, 0.002, 0.010, 47.0, age);
+    // 3. Grosses taches
+    float bigDrops = scatterLayer(
+        q, dir, perpDir, reach, uTime, intensity,
+        5.0, 0.006, 0.034, 0.025, 0.18, 0.55, 0.65, 53.0
+    );
 
-    // Debug : afficher les taches principales en blanc pour vérifier
-    // bigS = vec2(0.8, 0.0);
-
-    // 4. Gouttelettes latérales (éclaboussures perpendiculaires)
-    float splash = splashes(q, dir, 28.0, 0.15 + 0.40 * intensity, 0.002, 0.008, 61.0, age);
-
-    // 5. Traînée diffuse (trace floue derrière les taches principales)
-    float trail = 0.0;
+    // 4. Éclaboussures radiales courtes au point d'impact (effet splash sec)
+    float radialBurst = 0.0;
     {
-        float scale = 12.0;
-        vec2 id = floor(q * scale);
-        for (int y = -1; y <= 1; y++)
-        for (int x = -1; x <= 1; x++) {
-            vec2 c = id + vec2(float(x), float(y));
-            float h = hash(c + 73.0);
-            vec2 center = (c + 0.5 + (vec2(hash(c + 75.3), hash(c + 79.1)) - 0.5) * 0.8) / scale;
-            vec2 proj = projectDir(center, dir);
-            float along = proj.x;
-            float perp = proj.y;
-            
-            // Limiter à la zone le long de la direction
-            float maxAlong = 0.4 + 0.6 * age;
-            if (along < 0.0 || along > maxAlong) continue;
-            
-            // Arrondi progressif à la fin de la traînée
-            float alongPos = smoothstep(0.0, 1.0, along / maxAlong);
-            float tipRound = 1.0 - smoothstep(0.75, 1.0, alongPos);
-            
-            // Densité croissante le long de la direction
-            float densityMod = mix(0.2, 1.0, alongPos);
-            
-            // Bande étroite perpendiculaire pour la traînée
-            float perpBand = 1.0 - smoothstep(0.0, 0.10, abs(perp));
-            float trailLen = 0.6 * (1.0 + 0.8 * h);
-            float dist = length(vec2(along / trailLen, perp * 3.0));
-            float density2 = 0.12 + 0.25 * intensity;
-            float fade = clamp((density2 * densityMod - h) / 0.07, 0.0, 1.0) * perpBand;
-            float splashAppear = smoothstep(0.0, 0.05, age);
-            float deathTime = mix(0.5, 5.5, h);
-            float fadeOut = 1.0 - smoothstep(deathTime - 0.5, deathTime + 0.5, age);
-            fade *= splashAppear * fadeOut * tipRound;
-            if (fade <= 0.01) continue;
-            float v = (1.0 - smoothstep(0.3, 0.7, dist)) * fade * 0.50;
-            trail = max(trail, v);
+        float burstAge = smoothstep(0.0, 0.015, uTime) * (1.0 - smoothstep(0.05, 0.14, uTime));
+        if (burstAge > 0.001) {
+            vec2 toQ = q;
+            float rDist = length(toQ);
+            float ang = atan(toQ.y, toQ.x);
+            float dirAlign = max(0.0, dot(normalize(toQ + vec2(1e-5)), dir));
+            float rays = vnoise(vec2(ang * 14.0 + uSeed * 5.0, uSeed * 2.1));
+            float maxBurstR = mix(0.05, 0.13, intensity) * (0.45 + 0.85 * dirAlign) * (0.5 + 0.9 * rays);
+            float burstFade = staggeredFade(hash21(floor(toQ * 35.0) + uSeed), uTime, 2.5, 12.0, 1.4);
+            float streak = (1.0 - smoothstep(0.0, maxBurstR, rDist)) * smoothstep(0.58, 0.85, rays) * burstFade;
+            radialBurst = streak * 0.85;
         }
     }
 
-    // 6. Grosse tache irrégulière au point d'impact (à la fin de la traînée)
-    // Position : à l'extrémité de la direction (au lieu du centre de l'écran)
-    float impactR = 0.08 + 0.04 * intensity;
-    // Le centre de l'impact est à la fin de la traînée, pas au centre de l'écran
-    vec2 impactCenter = dir * reach;
-    float distImpact = length(q - impactCenter);
-    // Forme irrégulière : bruit déformant le cercle
-    float deform = fbm(q * 25.0 + 200.0) * 0.35 + noise(q * 45.0 + 300.0) * 0.15;
-    float impactRadius = impactR * (1.0 + deform);
-    float impactMask = 1.0 - smoothstep(impactR * 0.6, impactRadius * 1.2, distImpact);
-    // La tache d'impact apparaît instantanément et persiste jusqu'à la fin du cycle
-    float impactFade = smoothstep(0.0, 0.02, age) * (1.0 - smoothstep(life * 0.6, life, age));
-    impactMask *= impactFade;
+    // 5. Mare de sang là où le personnage s'arrête : claque dès la fin du splash (~0.07s)
+    vec2 poolCenter = dir * reach;
+    vec2 toPool = q - poolCenter;
+    float angle = atan(toPool.y, toPool.x);
+    float distPool = length(toPool);
 
-    // Combiner tous les éléments
-    float mask = max(max(max(max(max(bigS.x, midS.x), smallS.x), splash), trail), impactMask);
+    float lobe1 = sin(angle * 3.0 + uSeed * 2.1) * 0.18;
+    float lobe2 = cos(angle * 5.0 - uSeed * 1.4) * 0.13;
+    float noisePool = (fbm(q * 22.0 + vec2(uSeed * 7.3, 19.1)) - 0.5) * 0.50;
+    float poolRadius = mix(0.055, 0.125, intensity) * (1.0 + lobe1 + lobe2 + noisePool);
+
+    float forwardBias = max(dot(normalize(toPool + vec2(1e-5)), dir), 0.0) * 0.18 * poolRadius;
+    float poolBase = 1.0 - smoothstep(poolRadius * 0.35, poolRadius + forwardBias + 0.025, distPool);
+
+    float satCellScale = 24.0;
+    vec2 satCell = floor(q * satCellScale);
+    float satRnd = hash21(satCell + vec2(uSeed * 3.7, 91.0));
+    float satNoise = fbm(q * 36.0 + uSeed * 11.0);
+    float satRaw = smoothstep(0.65, 0.82, satNoise) * (1.0 - smoothstep(poolRadius * 0.7, poolRadius * 2.2, distPool)) * 0.8;
+    float satFade = staggeredFade(satRnd, uTime, 2.8, 12.2, 1.5);
+    float satMask = satRaw * satFade;
+
+    float poolAppear = smoothstep(0.05, 0.09, uTime);
+    float poolFade = staggeredFade(0.85, uTime, 5.5, 13.0, 2.0);
+    float poolTotal = max(poolBase * poolAppear * poolFade, satMask);
+
+    float dropsCombined = max(max(microDrops, midDrops * 0.9), bigDrops * 0.85);
+    float mask = clamp(max(max(dropsCombined, radialBurst), poolTotal), 0.0, 1.0);
     if (mask <= 0.01) discard;
 
-    // === COULEUR DE SANG RÉALISTE ===
-    // Variations locales de couleur avec bruit
-    float colorNoise = fbm(q * 35.0 + fbm(q * 60.0) * 0.5);
-    float thickNoise = fbm(q * 8.0 + vec2(0.0, 1.7));
-    
-    // Palette de couleurs de sang réaliste
-    // Sang frais : rouge vif avec reflets orangés
-    vec3 bloodFresh1 = vec3(0.65, 0.05, 0.04);    // rouge vif
-    vec3 bloodFresh2 = vec3(0.55, 0.08, 0.06);    // rouge avec reflets
-    vec3 bloodFresh3 = vec3(0.70, 0.12, 0.08);    // rouge orangé (bords)
-    
-    // Sang partiellement séché : brun-rouge foncé
-    vec3 bloodDried1 = vec3(0.25, 0.04, 0.03);    // brun foncé
-    vec3 bloodDried2 = vec3(0.35, 0.06, 0.04);    // brun rougeâtre
-    
-    // Sang très sec : presque noir
-    vec3 bloodVeryDried = vec3(0.12, 0.01, 0.015);
-    
-    // Mélange dynamique basé sur la position et l'âge
-    float ageFactor = smoothstep(0.0, 2.5, age);
-    float dryAmount = mix(0.0, 0.7, ageFactor);
-    
-    // Variations spatiales de couleur
-    vec3 baseColor;
-    if (thickNoise > 0.6) {
-        // Zones épaisses : sang plus foncé et moins sec
-        baseColor = mix(bloodFresh2, bloodDried1, dryAmount * 0.5);
-    } else if (thickNoise < 0.3) {
-        // Zones fines : sang plus clair et plus sec
-        baseColor = mix(bloodFresh3, bloodDried2, dryAmount);
-    } else {
-        // Mélange intermédiaire
-        baseColor = mix(bloodFresh1, bloodDried1, dryAmount);
-    }
-    
-    // Appliquer les variations de couleur locales
-    baseColor = mix(baseColor, bloodFresh3, colorNoise * 0.3);
-    baseColor = mix(baseColor, bloodVeryDried, dryAmount * colorNoise * 0.4);
-    
-    // === EFFET D'HUMIDITÉ / BRILLANCE ===
-    // Simuler le reflet spéculaire du sang humide
-    float wetness = 1.0 - smoothstep(0.0, 2.5, age) * 0.8;
-    float specular = pow(mask, 3.0) * wetness * 0.4;
-    
-    // Ajout de reflets directionnels (simule la lumière sur le sang humide)
-    float lightAngle = dot(normalize(q), vec2(0.7, 0.7));
-    specular += pow(max(0.0, lightAngle), 4.0) * wetness * 0.2;
-    
-    // Combiner la couleur de base avec la brillance
-    vec3 color = baseColor + vec3(specular * 0.8, specular * 0.3, specular * 0.2);
-    
-    // === TRANSITIONS DE COULEUR SUR LES BORDS ===
-    // Les bords des taches de sang ont tendance à être plus clairs (effet de séchage)
-    float edgeFactor = smoothstep(0.0, 0.3, mask) * (1.0 - smoothstep(0.3, 0.7, mask));
-    color = mix(color, baseColor * 1.3, edgeFactor * 0.4);
-    
-    // === ALPHA AVEC VARIATIONS RÉALISTES ===
-    // Le sang n'est pas uniformément opaque
-    float alphaBase = mask * mix(0.60, 0.85, intensity) * lifeFade;
-    
-    // Variations locales d'opacité
-    float alphaNoise = fbm(q * 50.0 + 100.0);
-    float alphaMod = mix(0.7, 1.0, alphaNoise);
-    
-    // Les zones plus épaisses sont plus opaques
-    float thicknessMod = smoothstep(0.0, 0.5, mask);
-    alphaMod = mix(alphaMod, 1.0, thicknessMod);
-    
-    float alpha = clamp(alphaBase * alphaMod, 0.0, 0.95);
-    
-    // === EFFET DE SÉCHAGE SUR LES BORDS ===
-    // Les bords des taches deviennent plus foncés et plus translucides
-    float borderDry = smoothstep(0.0, 0.4, mask) * (1.0 - smoothstep(0.4, 0.8, mask));
-    color = mix(color, bloodDried1 * 0.8, borderDry * dryAmount * 0.6);
-    
-    // === FINETUNING FINAL ===
-    // Ajouter un peu de variation aléatoire à la couleur
-    float fineNoise = fbm(q * 80.0);
-    color += (fineNoise - 0.5) * 0.05 * (1.0 - dryAmount);
-    
-    // Assombrir légèrement le sang en fonction de l'âge
-    color *= mix(1.0, 0.85, dryAmount * 0.5);
+    float dry = smoothstep(0.5, 11.0, uTime);
+    float thick = fbm(q * 18.0 + uSeed);
+
+    vec3 freshBlood = mix(vec3(0.42, 0.02, 0.02), vec3(0.62, 0.05, 0.03), thick);
+    vec3 driedBlood = mix(vec3(0.14, 0.01, 0.012), vec3(0.26, 0.02, 0.015), thick);
+    vec3 color = mix(freshBlood, driedBlood, dry);
+
+    float wetness = (1.0 - dry) * smoothstep(0.35, 0.95, mask);
+    color += vec3(0.18, 0.03, 0.02) * wetness * 0.25;
+
+    float alpha = clamp(mask * mix(0.60, 0.88, intensity), 0.0, 0.92);
 
     finalColor = vec4(color, alpha);
 }
