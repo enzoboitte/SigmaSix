@@ -1,13 +1,12 @@
 #version 330
 
+in vec2 fragTexCoord;
 out vec4 finalColor;
 
-uniform vec2  uResolution;
 uniform float uIntensity;   // 0..1
 uniform float uTime;        // temps écoulé depuis le kill
 uniform float uSeed;
 uniform vec2  uDirection;   // direction de projection
-uniform vec2  uPosition;    // position écran de l'impact
 
 float hash21(vec2 p) {
     p += fract(uSeed * vec2(0.1031, 0.1123)) * 97.0;
@@ -139,13 +138,8 @@ void main() {
     float maxLife = 13.5;
     if (uTime <= 0.0 || uTime >= maxLife) discard;
 
-    vec2 pix = gl_FragCoord.xy;
-    float minSide = min(uResolution.x, uResolution.y);
-    vec2 screenCenter = uResolution * 0.5;
-    vec2 q = ((pix - uPosition) / minSide) * 1.8;
-
-    // +Y pointe vers le bas dans Raylib
-    q.y = -q.y;
+    // Quad monde de 420x420 unités : fragTexCoord (0..1) -> q centré en (0,0), +Y vers le bas
+    vec2 q = (fragTexCoord - 0.5) * 1.26;
 
     float dirLen = length(uDirection);
     vec2 dir = (dirLen > 0.0001) ? (uDirection / dirLen) : vec2(1.0, 0.0);

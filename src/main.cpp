@@ -28,8 +28,8 @@ static void drawFrame(Registry& reg, const std::shared_ptr<SceneCamera>& camera,
 {
     BeginDrawing();
     ClearBackground(Color{30, 30, 40, 255});
-    for (auto& s : systems_shaders_bottom) s->draw(reg);
     camera->begin();
+        for (auto& s : systems_shaders_bottom) s->draw(reg);
         for (auto& s : systems) s->draw(reg);
     camera->end();
 
