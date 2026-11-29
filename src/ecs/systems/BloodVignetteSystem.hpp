@@ -34,7 +34,7 @@ struct BloodVignetteSystem : System {
         });
     }
     
-    void draw(Registry& r) {
+    void draw(Registry& r) override {
         if (m_shader.id == 0 || !r.has<Transform2D>(m_player))
             return;
 

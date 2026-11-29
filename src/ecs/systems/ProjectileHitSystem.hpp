@@ -1,15 +1,18 @@
 #pragma once
 #include "raylib.h"
 #include <SigmaSix/core/System.hpp>
+#include <SigmaSix/core/Utils.hpp>
 #include <SigmaSix/components/Components.hpp>
 #include <SigmaSix/ecs/systems/CollisionSystem.hpp>
+#include <SigmaSix/scene/Camera.hpp>
 
 struct ProjectileHitSystem : System {
     static constexpr float KNOCKBACK_FORCE = 80.f;
     static constexpr float KNOCKBACK_DURATION = 0.2f;
 
-    explicit ProjectileHitSystem(std::shared_ptr<CollisionSystem> collisions)
-        : m_collisions(collisions) {}
+    ProjectileHitSystem(std::shared_ptr<CollisionSystem> collisions, std::shared_ptr<SceneCamera> camera)
+        : m_collisions(collisions), m_camera(std::move(camera)) 
+    {}
 
     void fixedUpdate(Registry& r, float) override {
         std::vector<Entity> projectilesToDestroy;
@@ -37,10 +40,25 @@ struct ProjectileHitSystem : System {
 
                 TraceLog(LOG_DEBUG, "Hit enemy, uuid: %s, health: %d", tag.uuid.c_str(), enemy.health);
 
-                // Knockback only when enemy dies (health reaches 0)
                 if (enemy.health <= 0) 
                 {
-                    r.destroy(target);
+                    Dead dead = {};
+                    auto& tTarget = r.get<Transform2D>(target);
+                    auto& tOwner = r.get<Transform2D>(r.get<Projectile>(projectile).owner);
+                    
+                    Vector3 worldPos = { tTarget.x, tTarget.y, 0.f };
+                    dead.bloodTrail.screenPosition = m_camera->worldToScreen(worldPos);
+                    dead.bloodTrail.intensity     = 1.0f;
+                    dead.bloodTrail.direction     = SigmaUtils::getNormalizedDirection(Vector2 { tOwner.x, tOwner.y }, Vector2 { tTarget.x, tTarget.y });
+                    dead.owner                    = r.get<Projectile>(projectile).owner;
+                    dead.target                   = target;
+                    
+                    this->m_camera->addShake(1.5f);
+                    
+                    r.add<Dead>(target, dead);
+                    // Ne pas détruire l'ennemi ici : le DeadSystem gère la destruction après l'animation du blood trail
+                    // Ne pas détruire le projectile : il est consommé par la mort de l'ennemi
+                    continue;
                 }
             }
 
@@ -55,4 +73,5 @@ struct ProjectileHitSystem : System {
 
 private:
     std::shared_ptr<CollisionSystem> m_collisions;
+    std::shared_ptr<SceneCamera>     m_camera;
 };

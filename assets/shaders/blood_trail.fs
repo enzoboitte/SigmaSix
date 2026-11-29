@@ -7,6 +7,7 @@ uniform float uIntensity;   // 0..1
 uniform float uTime;        // temps écoulé depuis le kill
 uniform float uSeed;
 uniform vec2  uDirection;   // direction de projection
+uniform vec2  uPosition;    // position écran de l'impact
 
 float hash21(vec2 p) {
     p += fract(uSeed * vec2(0.1031, 0.1123)) * 97.0;
@@ -139,10 +140,10 @@ void main() {
     vec2 pix = gl_FragCoord.xy;
     float minSide = min(uResolution.x, uResolution.y);
     vec2 screenCenter = uResolution * 0.5;
-    vec2 q = (pix - screenCenter) / minSide;
+    vec2 q = (pix - uPosition) / minSide;
 
-    // Décommente si +Y pointe vers le bas dans ton jeu :
-    // q.y = -q.y;
+    // +Y pointe vers le bas dans Raylib
+    q.y = -q.y;
 
     float dirLen = length(uDirection);
     vec2 dir = (dirLen > 0.0001) ? (uDirection / dirLen) : vec2(1.0, 0.0);

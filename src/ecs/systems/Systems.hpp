@@ -12,3 +12,4 @@
 #include <SigmaSix/ecs/systems/ProjectileSystem.hpp>
 #include <SigmaSix/ecs/systems/WallShadowSystem.hpp>
 #include <SigmaSix/ecs/systems/BloodVignetteSystem.hpp>
+#include <SigmaSix/ecs/systems/DeadSystem.hpp>

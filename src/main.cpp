@@ -1,4 +1,5 @@
 #include "core/ConfigFile.hpp"
+#include "ecs/systems/DeadSystem.hpp"
 #include <memory>
 #include <raylib.h>
 #include <SigmaSix/ecs/Registry.hpp>
@@ -96,22 +97,23 @@ int main()
     auto collisions    = std::make_shared<CollisionSystem>();
     auto interpolation = std::make_shared<InterpolationSystem>();
 
+    const auto camera = std::make_shared<SceneCamera>();
+    playerControl->camera = camera;
+
     systems.push_back(playerControl);
     systems.push_back(std::make_shared<ProjectileSystem>());
     systems.push_back(std::make_shared<PhysicsSystem>(collisions));
     systems.push_back(collisions);
-    systems.push_back(std::make_shared<ProjectileHitSystem>(collisions));
+    systems.push_back(std::make_shared<ProjectileHitSystem>(collisions, camera));
     systems.push_back(interpolation);
     systems.push_back(std::make_shared<FollowSystem>());
     systems.push_back(std::make_shared<RenderSystem>());
     systems.push_back(std::make_shared<PlayerUISystem>());
 
-    const auto camera = std::make_shared<SceneCamera>();
-    playerControl->camera = camera;
-
     // Shader-based systems
     systems_shaders.push_back(std::make_shared<FogOfWarSystem>(player, camera));
     systems_shaders.push_back(std::make_shared<WallShadowSystem>(player, camera));
+    systems_shaders_top.push_back(std::make_shared<DeadSystem>(camera));
     systems_shaders_top.push_back(std::make_shared<BloodVignetteSystem>(player, camera));
 
     // ── 5. Game loop ────────────────────────────────────────────────────────
