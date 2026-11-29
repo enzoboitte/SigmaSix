@@ -70,6 +70,7 @@ float scatterLayer(
     float perp  = dot(q, perpDir);
 
     if (along < -0.10 || along > reach + 0.22) return 0.0;
+    if (abs(perp) > spreadEnd * 2.0) return 0.0;
 
     // Splash quasi instantané (~0.08s) avec léger overshoot balistique
     float trailDur = 0.085;
@@ -82,7 +83,7 @@ float scatterLayer(
     vec2 cellId = floor(uvDir * gridScale);
 
     float acc = 0.0;
-    for (int dy = -1; dy <= 1; dy++) {
+    for (int dy = -2; dy <= 2; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
             vec2 c = cellId + vec2(float(dx), float(dy));
             float rnd = hash21(c + vec2(layerSeed, layerSeed * 1.7));
@@ -95,6 +96,7 @@ float scatterLayer(
             uPerp += wave;
 
             if (uAlong < 0.0 || uAlong > 1.08) continue;
+            if (abs(uPerp) > 1.55) continue;
 
             // Claque très rapide (0 -> 85 ms)
             float dropAppearTime = uAlong * trailDur;
@@ -180,7 +182,7 @@ void main() {
             float dirAlign = max(0.0, dot(normalize(toQ + vec2(1e-5)), dir));
             float rays = vnoise(vec2(ang * 14.0 + uSeed * 5.0, uSeed * 2.1));
             float maxBurstR = mix(0.05, 0.13, intensity) * (0.45 + 0.85 * dirAlign) * (0.5 + 0.9 * rays);
-            float burstFade = staggeredFade(hash21(floor(toQ * 35.0) + uSeed), uTime, 2.5, 12.0, 1.4);
+            float burstFade = staggeredFade(vnoise(toQ * 35.0 + uSeed), uTime, 2.5, 12.0, 1.4);
             float streak = (1.0 - smoothstep(0.0, maxBurstR, rDist)) * smoothstep(0.58, 0.85, rays) * burstFade;
             radialBurst = streak * 0.85;
         }
@@ -201,8 +203,7 @@ void main() {
     float poolBase = 1.0 - smoothstep(poolRadius * 0.35, poolRadius + forwardBias + 0.025, distPool);
 
     float satCellScale = 24.0;
-    vec2 satCell = floor(q * satCellScale);
-    float satRnd = hash21(satCell + vec2(uSeed * 3.7, 91.0));
+    float satRnd = vnoise(q * satCellScale + vec2(uSeed * 3.7, 91.0));
     float satNoise = fbm(q * 36.0 + uSeed * 11.0);
     float satRaw = smoothstep(0.65, 0.82, satNoise) * (1.0 - smoothstep(poolRadius * 0.7, poolRadius * 2.2, distPool)) * 0.8;
     float satFade = staggeredFade(satRnd, uTime, 2.8, 12.2, 1.5);
