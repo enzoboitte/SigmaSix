@@ -39,14 +39,18 @@ public:
         ok = yaml::loadFile(path, doc, &error);
         if (!ok) TraceLog(LOG_WARNING, "Config: %s", error.c_str());
         
-        const yaml::Node& w = doc["Window"];
-        data.debug.showFps = static_cast<bool>(w["ShowFps"].asBool(data.debug.showFps));
-        data.debug.logLvl  = static_cast<int>(w["Log_Lvl"].asInt(data.debug.logLvl));
+        yaml::Node& w = doc["Window"];
         data.window.width  = static_cast<int>(w["Width"].asInt(data.window.width));
         data.window.height = static_cast<int>(w["Height"].asInt(data.window.height));
         data.window.title  = w["Title"].asString(data.window.title);
         data.window.fps    = static_cast<int>(w["Fps"].asInt(data.window.fps));
-        data.audio.volume  = static_cast<int>(doc["Audio"]["Volume"].asInt(data.audio.volume));
+        
+        w = doc["Debug"];
+        data.debug.showFps = static_cast<bool>(w["ShowFps"].asBool(data.debug.showFps));
+        data.debug.logLvl  = static_cast<int>(w["LogLvl"].asInt(data.debug.logLvl));
+        
+        w = doc["Audio"];
+        data.audio.volume  = static_cast<int>(w["Volume"].asInt(data.audio.volume));
     }
 
     SigmaConfig data;

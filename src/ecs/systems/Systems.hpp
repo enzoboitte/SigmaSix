@@ -1,5 +1,7 @@
 #pragma once
-#include <SigmaSix/ecs/systems/PlayerControlSystem.hpp>
+#include <SigmaSix/ecs/systems/player/PlayerControlSystem.hpp>
+#include <SigmaSix/ecs/systems/player/PlayerUISystem.hpp>
+
 #include <SigmaSix/ecs/systems/CollisionSystem.hpp>
 #include <SigmaSix/ecs/systems/PhysicsSystem.hpp>
 #include <SigmaSix/ecs/systems/ProjectileHitSystem.hpp>

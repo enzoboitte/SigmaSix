@@ -24,7 +24,16 @@ struct BloodVignetteSystem : System {
     void update(Registry& r, float dt) override {
         m_elapsed += dt;
     }
-
+    
+    void fixedUpdate(Registry& r, float dt) override 
+    {
+        r.each<Player>([&](Entity e, Player& player) 
+        {
+            float val = (float) player.health / (float)player.maxHealth;
+            this->m_intensity = m_maxIntensity * (1.f - val);
+        });
+    }
+    
     void draw(Registry& r) {
         if (m_shader.id == 0 || !r.has<Transform2D>(m_player))
             return;
@@ -33,7 +42,6 @@ struct BloodVignetteSystem : System {
             static_cast<float>(GetScreenWidth()),
             static_cast<float>(GetScreenHeight())
         };
-        const float intensity = 0.8f;
         const float time = m_elapsed;
 
         const int resolutionLoc = GetShaderLocation(m_shader, "uResolution");
@@ -41,7 +49,7 @@ struct BloodVignetteSystem : System {
         const int timeLoc       = GetShaderLocation(m_shader, "uTime");
 
         SetShaderValue(m_shader, resolutionLoc, resolution, SHADER_UNIFORM_VEC2);
-        SetShaderValue(m_shader, intensityLoc, &intensity, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(m_shader, intensityLoc, &this->m_intensity, SHADER_UNIFORM_FLOAT);
         SetShaderValue(m_shader, timeLoc, &time, SHADER_UNIFORM_FLOAT);
 
         BeginShaderMode(m_shader);
@@ -54,4 +62,7 @@ private:
     std::shared_ptr<SceneCamera> m_camera;
     Shader m_shader{};
     float m_elapsed = 0.f;
+    
+    const float m_maxIntensity = 0.3f;
+    float m_intensity = 0.f;
 };

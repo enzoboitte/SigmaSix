@@ -8,4 +8,5 @@ public:
     virtual void fixedUpdate(Registry&, float /*dt*/) {}
     virtual void update(Registry&, float /*dt*/) {}
     virtual void draw(Registry&) {}
+    virtual void drawUI(Registry&) {}
 };

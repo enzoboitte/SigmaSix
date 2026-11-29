@@ -1,3 +1,4 @@
+#include "core/ConfigFile.hpp"
 #include <memory>
 #include <raylib.h>
 #include <SigmaSix/ecs/Registry.hpp>
@@ -19,7 +20,9 @@
 static void drawFrame(Registry& reg, const std::shared_ptr<SceneCamera>& camera,
                       const std::vector<std::shared_ptr<System>>& systems,
                       const std::vector<std::shared_ptr<System>>& systems_shaders,
-                      ui::Screen& pause)
+                      const std::vector<std::shared_ptr<System>>& systems_shaders_top,
+                      ui::Screen& pause,
+                      SigmaConfig cfg)
 {
     BeginDrawing();
     ClearBackground(Color{30, 30, 40, 255});
@@ -28,10 +31,14 @@ static void drawFrame(Registry& reg, const std::shared_ptr<SceneCamera>& camera,
     camera->end();
 
     for (auto& s : systems_shaders) s->draw(reg);
+    for (auto& s : systems) s->drawUI(reg);
+    for (auto& s : systems_shaders_top) s->draw(reg);
 
     if (pause.visible)
         pause.draw();
 
+    if (cfg.debug.showFps)
+            DrawFPS(10, 10);
     EndDrawing();
 }
 
@@ -68,12 +75,12 @@ int main()
 
     const Entity player = makePlayer(reg, 400, 300);
     
-    for (int x = 0; x < 800; x += 20) 
+    for (int i = 0; i < 8; i++) 
     {
-        for (int y = 0; y < 600; y += 20)
-        {
-            makeEnemy(reg, x, y);
-        }    
+        // Random position for the enemy
+        int x = GetRandomValue(100, 700);
+        int y = GetRandomValue(100, 500);
+        makeEnemy(reg, x, y);
     }
     
     makeWall(reg, 400, 580, 800, 20);
@@ -82,6 +89,7 @@ int main()
     // ── 4. Systems ──────────────────────────────────────────────────────────
     std::vector<std::shared_ptr<System>> systems;
     std::vector<std::shared_ptr<System>> systems_shaders;
+    std::vector<std::shared_ptr<System>> systems_shaders_top;
 
     // Core systems
     auto playerControl = std::make_shared<PlayerControlSystem>();
@@ -96,6 +104,7 @@ int main()
     systems.push_back(interpolation);
     systems.push_back(std::make_shared<FollowSystem>());
     systems.push_back(std::make_shared<RenderSystem>());
+    systems.push_back(std::make_shared<PlayerUISystem>());
 
     const auto camera = std::make_shared<SceneCamera>();
     playerControl->camera = camera;
@@ -103,13 +112,14 @@ int main()
     // Shader-based systems
     systems_shaders.push_back(std::make_shared<FogOfWarSystem>(player, camera));
     systems_shaders.push_back(std::make_shared<WallShadowSystem>(player, camera));
-    systems_shaders.push_back(std::make_shared<BloodVignetteSystem>(player, camera));
+    systems_shaders_top.push_back(std::make_shared<BloodVignetteSystem>(player, camera));
 
     // ── 5. Game loop ────────────────────────────────────────────────────────
     const float step = 1.f / 50.f;
     float acc      = 0.f;
 
-    while (!WindowShouldClose() && !quit) {
+    while (!WindowShouldClose() && !quit) 
+    {
         // Input
         if (IsKeyPressed(KEY_P))
             pause.visible = !pause.visible;
@@ -117,8 +127,15 @@ int main()
         const float dt = pause.visible ? 0.f : std::min(GetFrameTime(), 0.25f);
 
         // Fixed update
-        for (acc += dt; acc >= step; acc -= step) {
+        for (acc += dt; acc >= step; acc -= step) 
+        {
             for (auto& s : systems)
+                s->fixedUpdate(reg, step);
+                
+            for (auto& s : systems_shaders)
+                s->fixedUpdate(reg, step);
+                
+            for (auto& s : systems_shaders_top)
                 s->fixedUpdate(reg, step);
         }
         interpolation->alpha = acc / step;
@@ -128,13 +145,15 @@ int main()
             s->update(reg, dt);
         for (auto& s : systems_shaders)
             s->update(reg, dt);
+        for (auto& s : systems_shaders_top)
+            s->update(reg, dt);
 
         // Camera follow
         if (reg.has<Transform2D>(cam))
             camera->lookAt(reg.get<Transform2D>(cam).x, reg.get<Transform2D>(cam).y);
 
         // Draw
-        drawFrame(reg, camera, systems, systems_shaders, pause);
+        drawFrame(reg, camera, systems, systems_shaders, systems_shaders_top, pause, cfg);
     }
 
     // ── 6. Cleanup ──────────────────────────────────────────────────────────

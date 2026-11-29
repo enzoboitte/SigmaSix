@@ -5,6 +5,9 @@
 #include <SigmaSix/ecs/systems/CollisionSystem.hpp>
 
 struct ProjectileHitSystem : System {
+    static constexpr float KNOCKBACK_FORCE = 80.f;
+    static constexpr float KNOCKBACK_DURATION = 0.2f;
+
     explicit ProjectileHitSystem(std::shared_ptr<CollisionSystem> collisions)
         : m_collisions(collisions) {}
 
@@ -26,22 +29,26 @@ struct ProjectileHitSystem : System {
 
             if (projectile == NULL_ENTITY) continue;
             if (r.get<Projectile>(projectile).owner == target) continue;
-            
-            if (r.has<Enemy>(target))
-            {
+
+            if (r.has<Enemy>(target)) {
                 auto& enemy = r.get<Enemy>(target);
                 auto& tag   = r.get<Tag>(target);
                 enemy.health = std::max(0, enemy.health - 10);
-                
+
                 TraceLog(LOG_DEBUG, "Hit enemy, uuid: %s, health: %d", tag.uuid.c_str(), enemy.health);
+
+                // Knockback only when enemy dies (health reaches 0)
                 if (enemy.health <= 0) 
+                {
                     r.destroy(target);
+                }
             }
-            
+
             projectilesToDestroy.push_back(projectile);
         }
 
-        for (Entity projectile : projectilesToDestroy) {
+        for (Entity projectile : projectilesToDestroy) 
+        {
             if (r.has<Projectile>(projectile)) r.destroy(projectile);
         }
     }

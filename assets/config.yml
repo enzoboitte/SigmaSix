@@ -1,6 +1,7 @@
 # Configuration du jeu (chiffrée au build comme les autres .yml)
 Debug:
-  Log_Lvl: 0
+  LogLvl: 0
+  ShowFps: 1
 Window:
   Width: 800
   Height: 600

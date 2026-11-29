@@ -14,16 +14,28 @@ struct PlayerControlSystem : System
     std::shared_ptr<SceneCamera> camera = nullptr;
 
     // Les appuis ponctuels sont lus à chaque frame, puis consommés au pas physique suivant.
-    void update(Registry&, float) override
+    void update(Registry& r, float) override
     {
         if (IsKeyPressed(KEY_SPACE)) m_fireRequested = true;
+        
+        // change health of player
+        // get player entity
+        Entity  player = 0;
+        Player* playerComp = nullptr;
+        r.each<Player>([&](Entity e, Player& p) { player = e; playerComp = &p; });
+        if (player != 0)
+        {
+            playerComp->health += (IsKeyPressed(KEY_H) ? 10 : (IsKeyPressed(KEY_J) ? -10 : 0));
+            if (playerComp->health < 0) playerComp->health = 0;
+            if (playerComp->health > 100) playerComp->health = 100;
+        }
     }
     
     void fixedUpdate(Registry& r, float) override 
     {   
         float dx = (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) - (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A));
         float dy = (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) - (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W));
-        r.each<PlayerControl>([&](Entity e, PlayerControl& c)
+        r.each<Player>([&](Entity e, Player& c)
         {
             if (!r.has<Rigidbody>(e) || !r.has<Transform2D>(e)) return;
             auto& rb = r.get<Rigidbody>(e);
@@ -51,7 +63,7 @@ struct PlayerControlSystem : System
     // Ligne de visée vers la souris (le dessin doit être fait dans draw).
     void draw(Registry& r) override 
     {
-        r.each<PlayerControl>([&](Entity e, PlayerControl&) 
+        r.each<Player>([&](Entity e, Player&) 
         {
             if (!r.has<Transform2D>(e)) return;
             const Vector2 pos = renderPosition(r, e);

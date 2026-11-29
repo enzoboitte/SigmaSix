@@ -42,7 +42,7 @@ inline Entity makeBody(Registry& r, float x, float y, float w, float h, Color c)
 inline Entity makePlayer(Registry& r, float x, float y) {
     Entity e = makeBody(r, x, y, 32, 32, GREEN);
     r.add<Tag>(e, Tag{generateUUID("player")});
-    r.add<PlayerControl>(e);
+    r.add<Player>(e);
     r.add<ShaderComponent>(e, ShaderComponent{"outline", {{"thickness", 3.f}}});
     r.add<FogOfWar>(e);
     return e;
@@ -51,8 +51,8 @@ inline Entity makeEnemy(Registry& r, float x, float y)
 { 
     Entity e = makeBody(r, x, y, 32, 32, RED);
     r.add<Tag>(e, Tag{generateUUID("enemy")});
-    // disable collision for the enemy
-    r.get<Collider>(e).isTrigger = true;
+    // Enemy is a dynamic body so it can receive knockback
+    r.get<Rigidbody>(e).isKinematic = false;
     r.add<Enemy>(e, Enemy{ .health = 100 });
     return e;
 }

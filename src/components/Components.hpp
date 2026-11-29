@@ -13,7 +13,7 @@ struct RenderTransform2D    { float x = 0, y = 0, angle = 0; }; // position inte
 struct Sprite               { Color color = WHITE; float w = 32, h = 32; };
 struct Rigidbody            { float vx = 0, vy = 0, mass = 1.f, gravityScale = 0.f, drag = 0.f; bool isKinematic = false; };
 struct Collider             { float w = 32, h = 32, offsetX = 0, offsetY = 0; bool isTrigger = false; };
-struct PlayerControl        { float speed = 200.f; };
+struct Player               { int maxHealth = 100; int health = 90; float speed = 200.f; };
 struct FollowTarget         { Entity target = NULL_ENTITY; float smoothing = 0.f; };  // 0 = collé
 struct Projectile           { float speed = 400.f; float life = 2.f; Entity owner = NULL_ENTITY; };
 struct FogOfWar             { float visibilityRadius = 250.f; float feather = 70.f; Vector4 color{0.f, 0.f, 0.f, 0.9f}; };
@@ -22,5 +22,11 @@ struct ShaderComponent      { std::string name; std::map<std::string, ShaderUnif
 struct Wall                 {};
 
 
+// Knockback : force appliquée au Rigidbody
+struct Knockback            { float force = 0.f; float duration = 0.f; float remaining = 0.f; };
+
 // Type of component
 struct Enemy                { int health = 100; };
+
+// Signal pour déclencher la trainer de sang quand un ennemi meurt
+struct BloodVignetteSignal  { bool triggered = false; };
