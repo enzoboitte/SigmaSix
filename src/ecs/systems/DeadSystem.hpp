@@ -36,6 +36,12 @@ struct DeadSystem : System
         r.each<Dead>([&](Entity e, Dead& dead) {
             auto& bt = dead.bloodTrail;
 
+            // Recalcule la position écran à chaque frame pour suivre la caméra
+            // worldToScreen renvoie des coords Raylib (Y=0 en haut),
+            // mais gl_FragCoord utilise la convention OpenGL (Y=0 en bas) : on flippe Y.
+            Vector2 screenPos = m_camera->worldToScreen(bt.worldPosition);
+            screenPos.y = static_cast<float>(GetScreenHeight()) - screenPos.y;
+
             // Direction
             const Vector2 dir = bt.direction;
             // Intensity
@@ -48,7 +54,7 @@ struct DeadSystem : System
             SetShaderValue(m_shader, GetShaderLocation(m_shader, "uTime"), &bt.age, SHADER_UNIFORM_FLOAT);
             SetShaderValue(m_shader, GetShaderLocation(m_shader, "uSeed"), &seed, SHADER_UNIFORM_FLOAT);
             SetShaderValue(m_shader, GetShaderLocation(m_shader, "uDirection"), &dir, SHADER_UNIFORM_VEC2);
-            SetShaderValue(m_shader, GetShaderLocation(m_shader, "uPosition"), &bt.screenPosition, SHADER_UNIFORM_VEC2);
+            SetShaderValue(m_shader, GetShaderLocation(m_shader, "uPosition"), &screenPos, SHADER_UNIFORM_VEC2);
 
             BeginShaderMode(m_shader);
             // Dessine un rectangle plein écran pour couvrir tout l'écran (le shader discard les fragments inutiles)

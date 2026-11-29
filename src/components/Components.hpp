@@ -19,7 +19,7 @@ struct Projectile           { float speed = 400.f; float life = 2.f; Entity owne
 struct FogOfWar             { float visibilityRadius = 250.f; float feather = 70.f; Vector4 color{0.f, 0.f, 0.f, 0.9f}; };
 using  ShaderUniform = std::variant<float, Vector2, Vector4>;
 struct ShaderComponent      { std::string name; std::map<std::string, ShaderUniform> uniforms; };
-struct ShaderBloodTrail     { Vector2 screenPosition {0.f, 0.f}; float intensity = 0; float seed = 0; float age = 0; Vector2 direction{0.f, 0.f}; };
+struct ShaderBloodTrail     { Vector3 worldPosition {0.f, 0.f, 0.f}; float intensity = 0; float seed = 0; float age = 0; Vector2 direction{0.f, 0.f}; };
 struct Wall                 {};
 
 // Type of component

@@ -22,11 +22,13 @@ static void drawFrame(Registry& reg, const std::shared_ptr<SceneCamera>& camera,
                       const std::vector<std::shared_ptr<System>>& systems,
                       const std::vector<std::shared_ptr<System>>& systems_shaders,
                       const std::vector<std::shared_ptr<System>>& systems_shaders_top,
+                      const std::vector<std::shared_ptr<System>>& systems_shaders_bottom,
                       ui::Screen& pause,
                       SigmaConfig cfg)
 {
     BeginDrawing();
     ClearBackground(Color{30, 30, 40, 255});
+    for (auto& s : systems_shaders_bottom) s->draw(reg);
     camera->begin();
         for (auto& s : systems) s->draw(reg);
     camera->end();
@@ -89,6 +91,7 @@ int main()
 
     // ── 4. Systems ──────────────────────────────────────────────────────────
     std::vector<std::shared_ptr<System>> systems;
+    std::vector<std::shared_ptr<System>> systems_shaders_bottom;
     std::vector<std::shared_ptr<System>> systems_shaders;
     std::vector<std::shared_ptr<System>> systems_shaders_top;
 
@@ -111,9 +114,9 @@ int main()
     systems.push_back(std::make_shared<PlayerUISystem>());
 
     // Shader-based systems
+    systems_shaders_bottom.push_back(std::make_shared<DeadSystem>(camera));
     systems_shaders.push_back(std::make_shared<FogOfWarSystem>(player, camera));
     systems_shaders.push_back(std::make_shared<WallShadowSystem>(player, camera));
-    systems_shaders_top.push_back(std::make_shared<DeadSystem>(camera));
     systems_shaders_top.push_back(std::make_shared<BloodVignetteSystem>(player, camera));
 
     // ── 5. Game loop ────────────────────────────────────────────────────────
@@ -139,6 +142,9 @@ int main()
                 
             for (auto& s : systems_shaders_top)
                 s->fixedUpdate(reg, step);
+                
+            for (auto& s : systems_shaders_bottom)
+                s->fixedUpdate(reg, step);
         }
         interpolation->alpha = acc / step;
 
@@ -149,13 +155,15 @@ int main()
             s->update(reg, dt);
         for (auto& s : systems_shaders_top)
             s->update(reg, dt);
+        for (auto& s : systems_shaders_bottom)
+            s->update(reg, dt);
 
         // Camera follow
         if (reg.has<Transform2D>(cam))
             camera->lookAt(reg.get<Transform2D>(cam).x, reg.get<Transform2D>(cam).y);
 
         // Draw
-        drawFrame(reg, camera, systems, systems_shaders, systems_shaders_top, pause, cfg);
+        drawFrame(reg, camera, systems, systems_shaders, systems_shaders_top, systems_shaders_bottom, pause, cfg);
     }
 
     // ── 6. Cleanup ──────────────────────────────────────────────────────────

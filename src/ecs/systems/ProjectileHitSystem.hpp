@@ -46,8 +46,7 @@ struct ProjectileHitSystem : System {
                     auto& tTarget = r.get<Transform2D>(target);
                     auto& tOwner = r.get<Transform2D>(r.get<Projectile>(projectile).owner);
                     
-                    Vector3 worldPos = { tTarget.x, tTarget.y, 0.f };
-                    dead.bloodTrail.screenPosition = m_camera->worldToScreen(worldPos);
+                    dead.bloodTrail.worldPosition = { tTarget.x, tTarget.y, 0.f };
                     dead.bloodTrail.intensity     = 1.0f;
                     dead.bloodTrail.direction     = SigmaUtils::getNormalizedDirection(Vector2 { tOwner.x, tOwner.y }, Vector2 { tTarget.x, tTarget.y });
                     dead.owner                    = r.get<Projectile>(projectile).owner;
@@ -57,12 +56,11 @@ struct ProjectileHitSystem : System {
                     
                     r.add<Dead>(target, dead);
                     // Ne pas détruire l'ennemi ici : le DeadSystem gère la destruction après l'animation du blood trail
-                    // Ne pas détruire le projectile : il est consommé par la mort de l'ennemi
-                    continue;
                 }
-            }
 
-            projectilesToDestroy.push_back(projectile);
+                // Détruire le projectile : il a atteint sa cible
+                projectilesToDestroy.push_back(projectile);
+            }
         }
 
         for (Entity projectile : projectilesToDestroy) 
