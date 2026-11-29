@@ -43,14 +43,16 @@ public:
             if (shakeTime < 0.f) shakeTime = 0.f;
         }
 
+        m_activeCamera = cam;
         BeginMode3D(cam);
     }
 
     void end() { EndMode3D(); }
 
+    // Projection monde → écran, incluant le shake caméra du frame courant.
     Vector2 worldToScreen(Vector3 position) const 
     {
-        return GetWorldToScreen(position, baseCamera3D());
+        return GetWorldToScreen(position, m_activeCamera);
     }
 
     // Convertit une position écran en monde (couche z=0, ortho uniquement).
@@ -80,4 +82,5 @@ public:
 private:
     float shakeTime = 0;
     float shakeMax  = 0;
+    Camera3D m_activeCamera{};  // Caméra du frame courant (avec shake)
 };

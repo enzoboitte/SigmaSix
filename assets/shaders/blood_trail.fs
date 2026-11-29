@@ -140,7 +140,7 @@ void main() {
     vec2 pix = gl_FragCoord.xy;
     float minSide = min(uResolution.x, uResolution.y);
     vec2 screenCenter = uResolution * 0.5;
-    vec2 q = (pix - uPosition) / minSide;
+    vec2 q = ((pix - uPosition) / minSide) * 1.8;
 
     // +Y pointe vers le bas dans Raylib
     q.y = -q.y;
