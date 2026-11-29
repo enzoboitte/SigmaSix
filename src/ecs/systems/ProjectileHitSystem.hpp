@@ -29,7 +29,8 @@ struct ProjectileHitSystem : System {
                 projectile = event.b;
                 target = event.a;
             }
-
+            
+            if (r.has<Dead>(target)) continue;
             if (projectile == NULL_ENTITY) continue;
             if (r.get<Projectile>(projectile).owner == target) continue;
 

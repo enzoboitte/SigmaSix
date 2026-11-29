@@ -8,8 +8,10 @@
 #include <SigmaSix/ecs/systems/InterpolationSystem.hpp>
 
 // Durée maximale d'un blood trail (secondes)
-static constexpr float BLOOD_TRAIL_MAX_LIFE = 13.5f;
+static constexpr float BLOOD_TRAIL_MAX_LIFE = 12.5f;
 static constexpr float BLOOD_TRAIL_QUAD_SIZE = 420.f;
+static constexpr float DEAD_PUSH_DURATION = 0.15f;
+static constexpr float DEAD_PUSH_SPEED = 1250.f;
 
 struct DeadSystem : System
 {
@@ -71,11 +73,32 @@ struct DeadSystem : System
         std::vector<Entity> to_destroy;
 
         r.each<Dead>([&](Entity e, Dead& dead) {
+            auto& bt = dead.bloodTrail;
+
+            // Pousse légèrement l'entité dans la direction du splash au début de sa mort
+            if (bt.age < DEAD_PUSH_DURATION) {
+                const float t = 1.f - (bt.age / DEAD_PUSH_DURATION);
+                const float speed = DEAD_PUSH_SPEED * t;
+                if (r.has<Rigidbody>(e)) {
+                    auto& rb = r.get<Rigidbody>(e);
+                    rb.vx = bt.direction.x * speed;
+                    rb.vy = bt.direction.y * speed;
+                } else if (r.has<Transform2D>(e)) {
+                    auto& tr = r.get<Transform2D>(e);
+                    tr.x += bt.direction.x * speed * deltaTime;
+                    tr.y += bt.direction.y * speed * deltaTime;
+                }
+            } else if (r.has<Rigidbody>(e)) {
+                auto& rb = r.get<Rigidbody>(e);
+                rb.vx = 0.f;
+                rb.vy = 0.f;
+            }
+
             // Mettre à jour l'âge du blood trail
-            dead.bloodTrail.age += deltaTime;
+            bt.age += deltaTime;
 
             // Si le trail a expiré, marquer pour destruction
-            if (dead.bloodTrail.age >= BLOOD_TRAIL_MAX_LIFE) {
+            if (bt.age >= BLOOD_TRAIL_MAX_LIFE) {
                 to_destroy.push_back(e);
             }
         });

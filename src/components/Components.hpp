@@ -24,4 +24,4 @@ struct Wall                 {};
 
 // Type of component
 struct Enemy                { int health = 100; };
-struct Dead                 { ShaderBloodTrail bloodTrail = {}; Entity target; Entity owner; };
+struct Dead                 { ShaderBloodTrail bloodTrail = {}; Entity target; Entity owner; bool isLaunch = false; };
