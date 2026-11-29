@@ -52,7 +52,8 @@ inline Entity makeEnemy(Registry& r, float x, float y)
     Entity e = makeBody(r, x, y, 32, 32, RED);
     r.add<Tag>(e, Tag{generateUUID("enemy")});
     // Enemy is a dynamic body so it can receive knockback
-    r.get<Rigidbody>(e).isKinematic = false;
+    //r.get<Rigidbody>(e).isKinematic = false;
+    r.get<Collider>(e).isTrigger = true;
     r.add<Enemy>(e, Enemy{ .health = 100 });
     return e;
 }
