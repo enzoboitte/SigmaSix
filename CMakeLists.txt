@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 include(FetchContent)
+include(CTest)
 
 # Box2D
 set(BOX2D_BUILD_UNIT_TESTS OFF CACHE BOOL "" FORCE)
@@ -13,21 +14,6 @@ set(BOX2D_BUILD_TESTBED OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(box2d
   GIT_REPOSITORY https://github.com/erincatto/box2d.git
   GIT_TAG v2.4.1)
-
-# nbnet (header-only)
-set(SIGMASIX_NBNET_DIR "${CMAKE_SOURCE_DIR}/libs/nbnet")
-if(NOT EXISTS "${SIGMASIX_NBNET_DIR}/nbnet.h")
-  find_package(Git REQUIRED)
-  message(STATUS "Downloading nbnet into ${SIGMASIX_NBNET_DIR}")
-  execute_process(
-    COMMAND "${GIT_EXECUTABLE}" clone --depth 1 --branch master
-            https://github.com/nathhB/nbnet.git "${SIGMASIX_NBNET_DIR}"
-    RESULT_VARIABLE NBNET_CLONE_RESULT
-    ERROR_VARIABLE NBNET_CLONE_ERROR)
-  if(NOT NBNET_CLONE_RESULT EQUAL 0)
-    message(FATAL_ERROR "Failed to download nbnet: ${NBNET_CLONE_ERROR}")
-  endif()
-endif()
 
 # raylib
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -41,6 +27,7 @@ FetchContent_MakeAvailable(box2d raylib)
 
 add_subdirectory(libs/yaml)
 add_subdirectory(libs/ui)
+add_subdirectory(libs/nbnetv2)
 add_subdirectory(tools/yml_crypt)
 
 add_executable(game src/main.cpp)
@@ -57,8 +44,8 @@ foreach(header ${SIGMASIX_HEADERS})
          "#pragma once\n#include \"${CMAKE_SOURCE_DIR}/src/${header}\"\n")
   endif()
 endforeach()
-target_include_directories(game PRIVATE ${SIGMASIX_INC} ${SIGMASIX_NBNET_DIR})
-target_link_libraries(game PRIVATE box2d raylib SigmaUi)
+target_include_directories(game PRIVATE ${SIGMASIX_INC})
+target_link_libraries(game PRIVATE box2d raylib SigmaUi nbnetv2::nbnetv2)
 
 # Assets copiés à côté de l'exécutable, les .yml sont chiffrés au passage (sauf SIGMASIX_ENCRYPT_ASSETS=OFF)
 option(SIGMASIX_ENCRYPT_ASSETS "Chiffre les fichiers .yml des assets au build" ON)

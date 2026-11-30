@@ -14,7 +14,24 @@
 #define NOGDI   // Rectangle…
 #define NOUSER  // CloseWindow, ShowCursor…
 #endif
-#include <nbnet.h>
+
+#if defined(PLATFORM_WEB)
+    #include <emscripten/emscripten.h>
+#endif
+
+// ─── Forward declarations ─────────────────────────────────────────────────────
+void UpdateLoop(Registry& reg,
+                const std::shared_ptr<SceneCamera>& camera, 
+                const Entity& cam, 
+                ui::Screen& pause, 
+                SigmaConfig cfg,
+                const float step,
+                float& acc,
+                const std::shared_ptr<InterpolationSystem>& interpolation,
+                std::vector<std::shared_ptr<System>>& systems, 
+                std::vector<std::shared_ptr<System>>& systems_shaders, 
+                std::vector<std::shared_ptr<System>>& systems_shaders_top, 
+                std::vector<std::shared_ptr<System>>& systems_shaders_bottom);
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -122,51 +139,88 @@ int main()
     // ── 5. Game loop ────────────────────────────────────────────────────────
     const float step = 1.f / 50.f;
     float acc      = 0.f;
-
-    while (!WindowShouldClose() && !quit) 
-    {
-        // Input
-        if (IsKeyPressed(KEY_P))
-            pause.visible = !pause.visible;
-
-        const float dt = pause.visible ? 0.f : std::min(GetFrameTime(), 0.25f);
-
-        // Fixed update
-        for (acc += dt; acc >= step; acc -= step) 
+    
+    #if defined(PLATFORM_WEB)
+        emscripten_set_main_loop(UpdateDrawFrame, 0, 1);
+    #else
+        SetTargetFPS(60);   // Set our game to run at 60 frames-per-second
+        //--------------------------------------------------------------------------------------
+    
+        // Main game loop
+        while (!WindowShouldClose() && !quit)    // Detect window close button or ESC key
         {
-            for (auto& s : systems)
-                s->fixedUpdate(reg, step);
-                
-            for (auto& s : systems_shaders)
-                s->fixedUpdate(reg, step);
-                
-            for (auto& s : systems_shaders_top)
-                s->fixedUpdate(reg, step);
-                
-            for (auto& s : systems_shaders_bottom)
-                s->fixedUpdate(reg, step);
+            UpdateLoop(reg, 
+                        camera, 
+                        cam, 
+                        pause, 
+                        cfg,
+                        step, 
+                        acc, 
+                        interpolation, 
+                        systems, 
+                        systems_shaders, 
+                        systems_shaders_top, 
+                        systems_shaders_bottom
+            );
         }
-        interpolation->alpha = acc / step;
-
-        // Update
-        for (auto& s : systems)
-            s->update(reg, dt);
-        for (auto& s : systems_shaders)
-            s->update(reg, dt);
-        for (auto& s : systems_shaders_top)
-            s->update(reg, dt);
-        for (auto& s : systems_shaders_bottom)
-            s->update(reg, dt);
-
-        // Camera follow
-        if (reg.has<Transform2D>(cam))
-            camera->lookAt(reg.get<Transform2D>(cam).x, reg.get<Transform2D>(cam).y);
-
-        // Draw
-        drawFrame(reg, camera, systems, systems_shaders, systems_shaders_top, systems_shaders_bottom, pause, cfg);
-    }
+    #endif
 
     // ── 6. Cleanup ──────────────────────────────────────────────────────────
     CloseAudioDevice();
     CloseWindow();
+}
+
+
+void UpdateLoop(Registry& reg,
+                const std::shared_ptr<SceneCamera>& camera, 
+                const Entity& cam, 
+                ui::Screen& pause, 
+                SigmaConfig cfg,
+                const float step,
+                float& acc,
+                const std::shared_ptr<InterpolationSystem>& interpolation,
+                std::vector<std::shared_ptr<System>>& systems, 
+                std::vector<std::shared_ptr<System>>& systems_shaders, 
+                std::vector<std::shared_ptr<System>>& systems_shaders_top, 
+                std::vector<std::shared_ptr<System>>& systems_shaders_bottom)
+{
+    // Input
+    if (IsKeyPressed(KEY_P))
+        pause.visible = !pause.visible;
+
+    const float dt = pause.visible ? 0.f : std::min(GetFrameTime(), 0.25f);
+
+    // Fixed update
+    for (acc += dt; acc >= step; acc -= step) 
+    {
+        for (auto& s : systems)
+            s->fixedUpdate(reg, step);
+            
+        for (auto& s : systems_shaders)
+            s->fixedUpdate(reg, step);
+            
+        for (auto& s : systems_shaders_top)
+            s->fixedUpdate(reg, step);
+            
+        for (auto& s : systems_shaders_bottom)
+            s->fixedUpdate(reg, step);
+    }
+    interpolation->alpha = acc / step;
+
+    // Update
+    for (auto& s : systems)
+        s->update(reg, dt);
+    for (auto& s : systems_shaders)
+        s->update(reg, dt);
+    for (auto& s : systems_shaders_top)
+        s->update(reg, dt);
+    for (auto& s : systems_shaders_bottom)
+        s->update(reg, dt);
+
+    // Camera follow
+    if (reg.has<Transform2D>(cam))
+        camera->lookAt(reg.get<Transform2D>(cam).x, reg.get<Transform2D>(cam).y);
+
+    // Draw
+    drawFrame(reg, camera, systems, systems_shaders, systems_shaders_top, systems_shaders_bottom, pause, cfg);
 }
