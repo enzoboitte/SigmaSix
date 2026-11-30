@@ -14,7 +14,7 @@
 #define NOGDI   // Rectangle…
 #define NOUSER  // CloseWindow, ShowCursor…
 #endif
-//#include <nbnet.h>
+#include <nbnet.h>
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
