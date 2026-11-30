@@ -18,15 +18,27 @@ using namespace nbnetv2;
 
 struct TestRegistry {
     using Entity = std::uint32_t;
+    using InputQuery = Registry::InputQuery;
+    using InputValue = Registry::InputValue;
+    using InputProvider = Registry::InputProvider;
+    struct ChangeSuppression {};
 
     Entity create() { return nextEntity++; }
     void destroy(Entity) { ++removed; }
+    void setInputProvider(InputProvider provider) { inputProvider = std::move(provider); }
+    ChangeSuppression suppressChanges() { return {}; }
+    std::optional<InputValue> queryInput(
+        Entity entity, const InputQuery& query, const InputValue& local) const
+    {
+        return inputProvider ? inputProvider(entity, query, local) : std::nullopt;
+    }
 
     Entity nextEntity = 1;
     int spawned = 0;
     int removed = 0;
     int receivedCommands = 0;
     int appliedSnapshots = 0;
+    InputProvider inputProvider;
     std::unordered_map<Entity, std::vector<std::uint8_t>> replicaStates;
 };
 
@@ -129,7 +141,12 @@ int main()
         [](Registry& registry, std::uint32_t) { return registry.create(); },
         [](Registry&, Entity, const Event&) {},
         [](Registry& registry, Entity entity) { registry.destroy(entity); });
+    registryReplicationServer.poll(registryServer, sourceRegistry);
     registryReplicationServer.publish(registryServer, sourceRegistry, 1);
+    ClientEcsAdapter<Registry> registryClient(
+        Endpoint::fromIPv4("127.0.0.1", 1), "registry-replication-test");
+    registryReplicationClient.poll(registryClient, targetRegistry);
+    registryClient.disconnect();
 
     PacketWriter writer;
     CHECK(writer.writeU8(0xAB));
@@ -375,6 +392,84 @@ int main()
     }
     CHECK(snapshotApplied);
     CHECK(clientRegistry.appliedSnapshots == 1);
+
+    EcsRegistryReplicationServer<TestRegistry> inputServer;
+    EcsRegistryReplicationClient<TestRegistry> inputClient(
+        [](TestRegistry& registry, std::uint32_t) { return registry.create(); });
+    const auto playerEntity = ecsServer.entityForPeer(ecsClient.peerId());
+    CHECK(playerEntity);
+    inputClient.poll(ecsClient, clientRegistry);
+    const auto checkServerInput = [&](InputAction action, std::int32_t code) {
+        const TestRegistry::InputQuery query{
+            static_cast<std::uint8_t>(InputDevice::Keyboard),
+            static_cast<std::uint8_t>(action), code};
+        const auto value = serverRegistry.inputProvider(
+            *playerEntity, query, TestRegistry::InputValue{});
+        return value && value->button;
+    };
+
+    const TestRegistry::InputQuery pressedQuery{
+        static_cast<std::uint8_t>(InputDevice::Keyboard),
+        static_cast<std::uint8_t>(InputAction::Pressed), 32};
+    const auto clientPressed = clientRegistry.queryInput(
+        1, pressedQuery, TestRegistry::InputValue{true, 0.f, 0.f});
+    CHECK(clientPressed && !clientPressed->button);
+    inputClient.poll(ecsClient, clientRegistry);
+    bool pressedReceived = false;
+    for (int attempt = 0; attempt < 1000 && !pressedReceived; ++attempt) {
+        inputServer.poll(ecsServer, serverRegistry);
+        inputClient.poll(ecsClient, clientRegistry);
+        pressedReceived = checkServerInput(InputAction::Pressed, 32);
+        if (!pressedReceived)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(pressedReceived);
+
+    const TestRegistry::InputQuery downQuery{
+        static_cast<std::uint8_t>(InputDevice::Keyboard),
+        static_cast<std::uint8_t>(InputAction::Down), 68};
+    const auto clientDown = clientRegistry.queryInput(
+        1, downQuery, TestRegistry::InputValue{true, 0.f, 0.f});
+    CHECK(clientDown && !clientDown->button);
+    inputClient.poll(ecsClient, clientRegistry);
+    bool downReceived = false;
+    for (int attempt = 0; attempt < 1000 && !downReceived; ++attempt) {
+        inputServer.poll(ecsServer, serverRegistry);
+        inputClient.poll(ecsClient, clientRegistry);
+        downReceived = checkServerInput(InputAction::Down, 68);
+        if (!downReceived)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(downReceived);
+
+    const TestRegistry::InputQuery keyEventQuery{
+        static_cast<std::uint8_t>(InputDevice::Keyboard),
+        static_cast<std::uint8_t>(InputAction::ScalarEvent), 0};
+    const auto clientKeyEvent = clientRegistry.queryInput(
+        1, keyEventQuery, TestRegistry::InputValue{false, 65.f, 0.f});
+    CHECK(clientKeyEvent && clientKeyEvent->x == 0.f);
+    const auto clientKeyEvent2 = clientRegistry.queryInput(
+        1, keyEventQuery, TestRegistry::InputValue{false, 66.f, 0.f});
+    CHECK(clientKeyEvent2 && clientKeyEvent2->x == 0.f);
+    inputClient.poll(ecsClient, clientRegistry);
+    bool keyEventReceived = false;
+    float secondKeyEvent = 0.f;
+    for (int attempt = 0; attempt < 1000 && !keyEventReceived; ++attempt) {
+        inputServer.poll(ecsServer, serverRegistry);
+        inputClient.poll(ecsClient, clientRegistry);
+        const auto value = serverRegistry.inputProvider(
+            *playerEntity, keyEventQuery, TestRegistry::InputValue{});
+        if (value && value->x == 65.f) {
+            const auto next = serverRegistry.inputProvider(
+                *playerEntity, keyEventQuery, TestRegistry::InputValue{});
+            secondKeyEvent = next ? next->x : 0.f;
+            keyEventReceived = true;
+        }
+        if (!keyEventReceived)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(keyEventReceived);
+    CHECK(secondKeyEvent == 66.f);
 
     EcsReplicationServer replicationServer;
     EcsReplicationClient<TestRegistry> replicationClient(

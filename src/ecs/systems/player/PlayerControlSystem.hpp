@@ -2,11 +2,13 @@
 #include "raylib.h"
 #include "raymath.h"
 #include <SigmaSix/core/System.hpp>
+#include <SigmaSix/core/Input.hpp>
 #include <SigmaSix/scene/Camera.hpp>
 #include <SigmaSix/components/Components.hpp>
 #include <SigmaSix/prefabs/Prefabs.hpp>
 #include <SigmaSix/ecs/systems/InterpolationSystem.hpp>
 #include <memory>
+#include <unordered_set>
 
 // Déplacement du joueur (flèches / ZQSD) -> vitesse du Rigidbody.
 struct PlayerControlSystem : System 
@@ -16,37 +18,46 @@ struct PlayerControlSystem : System
     // Les appuis ponctuels sont lus à chaque frame, puis consommés au pas physique suivant.
     void update(Registry& r, float) override
     {
-        if (IsKeyPressed(KEY_SPACE)) m_fireRequested = true;
-        
-        // change health of player
-        // get player entity
-        Entity  player = 0;
-        Player* playerComp = nullptr;
-        r.each<Player>([&](Entity e, Player& p) { player = e; playerComp = &p; });
-        if (player != 0)
-        {
-            playerComp->health += (IsKeyPressed(KEY_H) ? 10 : (IsKeyPressed(KEY_J) ? -10 : 0));
-            if (playerComp->health < 0) playerComp->health = 0;
-            if (playerComp->health > 100) playerComp->health = 100;
-        }
+        r.each<Player>([&](Entity entity, Player& player) {
+            if (SigmaUtils::Input::IsKeyPressed(r, entity, KEY_SPACE))
+                m_fireRequested.insert(entity);
+
+            player.health +=
+                (SigmaUtils::Input::IsKeyPressed(r, entity, KEY_H)
+                     ? 10
+                     : (SigmaUtils::Input::IsKeyPressed(r, entity, KEY_J) ? -10
+                                                                           : 0));
+            if (player.health < 0) player.health = 0;
+            if (player.health > 100) player.health = 100;
+        });
     }
     
     void fixedUpdate(Registry& r, float) override 
     {   
-        float dx = (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) - (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A));
-        float dy = (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S)) - (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W));
-        r.each<Player>([&](Entity e, Player& c)
-        {
+        r.each<Player>([&](Entity e, Player& player) {
+            const float dx =
+                (SigmaUtils::Input::IsKeyDown(r, e, KEY_RIGHT) ||
+                 SigmaUtils::Input::IsKeyDown(r, e, KEY_D)) -
+                (SigmaUtils::Input::IsKeyDown(r, e, KEY_LEFT) ||
+                 SigmaUtils::Input::IsKeyDown(r, e, KEY_A));
+            const float dy =
+                (SigmaUtils::Input::IsKeyDown(r, e, KEY_DOWN) ||
+                 SigmaUtils::Input::IsKeyDown(r, e, KEY_S)) -
+                (SigmaUtils::Input::IsKeyDown(r, e, KEY_UP) ||
+                 SigmaUtils::Input::IsKeyDown(r, e, KEY_W));
+            const bool fire = m_fireRequested.erase(e) != 0;
             if (!r.has<Rigidbody>(e) || !r.has<Transform2D>(e)) return;
+
             auto& rb = r.get<Rigidbody>(e);
-            rb.vx = dx * c.speed;
-            rb.vy = dy * c.speed;
+            rb.vx = dx * player.speed;
+            rb.vy = dy * player.speed;
             
             auto& tr = r.get<Transform2D>(e);
-            Vector2 mouse = camera->screenToWorld(GetMousePosition());
+            Vector2 mouse =
+                camera->screenToWorld(SigmaUtils::Input::GetMousePosition(r, e));
             tr.angle = atan2f(mouse.y - tr.y, mouse.x - tr.x) * RAD2DEG;
             
-            if (m_fireRequested)
+            if (fire)
             {
                 // spawn projectile
                 auto& src = r.get<Transform2D>(e);
@@ -57,7 +68,6 @@ struct PlayerControlSystem : System
                 camera->addShake(.5f);
             }
         });
-        m_fireRequested = false;
     }
 
     // Ligne de visée vers la souris (le dessin doit être fait dans draw).
@@ -67,11 +77,12 @@ struct PlayerControlSystem : System
         {
             if (!r.has<Transform2D>(e)) return;
             const Vector2 pos = renderPosition(r, e);
-            Vector2 mouse = camera->screenToWorld(GetMousePosition());
+            Vector2 mouse =
+                camera->screenToWorld(SigmaUtils::Input::GetMousePosition(r, e));
             DrawLine((int)pos.x, (int)pos.y, (int)mouse.x, (int)mouse.y, RED);
         });
     }
 
 private:
-    bool m_fireRequested = false;
+    std::unordered_set<Entity> m_fireRequested;
 };

@@ -18,17 +18,24 @@ nbnetv2::EcsRegistryReplicationClient<Registry> clientReplication(
 registerGameComponents(serverReplication);
 registerGameComponents(clientReplication);
 
+serverReplication.poll(server, registry); // Before authoritative simulation.
 serverReplication.publish(server, registry, serverTick);
-client.poll(registry, [&](Registry& r, const nbnetv2::Event& e) {
-    clientReplication.apply(r, e);
-});
+clientReplication.poll(client, registry); // Applies state and handles disconnect cleanup.
 ```
 
 `Registry::get<T>()` remains a local read of the latest replicated copy. Define
-codecs explicitly for the component fields to send; each entity state is
-limited to 1173 bytes. Clients send inputs/commands; the server validates and
-replicates authoritative state. Snapshots carry a server tick, but are applied
-on arrival; UDP provides neither same-instant delivery nor a lockstep barrier.
+component field codecs once on each side; `ComponentWriter`/`ComponentReader`
+describe component data, not network packets. Each entity state is limited to
+1173 bytes. The connector handles packet encoding, delivery, entity mapping and
+state application. Snapshots carry a server tick, but are applied on arrival;
+UDP provides neither same-instant delivery nor a lockstep barrier.
+
+For gameplay input, replace direct Raylib checks with
+`SigmaUtils::Input::IsKeyPressed(registry, entity, key)`,
+`IsKeyDown`, `IsKeyReleased`, or the mouse/gamepad equivalents. Offline or
+disconnected, they use Raylib; a connected client sends input and gets `false`
+for digital checks; the server queries it by the owning entity. Queued input
+events such as `GetKeyPressed()` are sent reliably and consumed in order.
 
 Decode `Event::data` with `PacketReader`; inspect `Event::type`, `peerId` and
 `delivery`. Send methods return `false`

@@ -1,6 +1,8 @@
 #pragma once
 #include <functional>
 #include <memory>
+#include <optional>
+#include <cstdint>
 #include <typeindex>
 #include <unordered_map>
 #include <unordered_set>
@@ -20,6 +22,24 @@ public:
         const void* component = nullptr;
     };
     using ChangeListener = std::function<void(const Change&)>;
+
+    struct InputQuery {
+        std::uint8_t device;
+        std::uint8_t action;
+        std::int32_t code;
+
+        bool operator==(const InputQuery& other) const {
+            return device == other.device && action == other.action &&
+                   code == other.code;
+        }
+    };
+    struct InputValue {
+        bool button = false;
+        float x = 0.f;
+        float y = 0.f;
+    };
+    using InputProvider = std::function<std::optional<InputValue>(
+        Entity, const InputQuery&, const InputValue&)>;
 
     class ChangeSuppression {
     public:
@@ -112,6 +132,19 @@ public:
 
     ChangeSuppression suppressChanges() { return ChangeSuppression(*this); }
 
+    void setInputProvider(InputProvider provider)
+    {
+        m_inputProvider = std::move(provider);
+    }
+
+    std::optional<InputValue> queryInput(
+        Entity entity, const InputQuery& query, const InputValue& localValue) const
+    {
+        if (!m_inputProvider)
+            return std::nullopt;
+        return m_inputProvider(entity, query, localValue);
+    }
+
     template <typename T>
     T& getUntracked(Entity e) {
         return pool<T>().data.at(e);
@@ -168,6 +201,7 @@ private:
     Entity m_next = 1;
     std::unordered_map<std::type_index, std::unique_ptr<IPool>> m_pools;
     ChangeListener m_changeListener;
+    InputProvider m_inputProvider;
     std::unordered_set<PendingChange, PendingChangeHash> m_pendingChanges;
     std::size_t m_suppressionDepth = 0;
     bool m_flushingChanges = false;

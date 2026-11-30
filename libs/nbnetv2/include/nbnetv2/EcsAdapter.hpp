@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
+#include <cmath>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -15,6 +17,26 @@
 #include <vector>
 
 namespace nbnetv2 {
+
+enum class InputDevice : std::uint8_t {
+    Keyboard = 1,
+    MouseButton,
+    GamepadButton,
+    Mouse,
+    GamepadAxis,
+    Touch
+};
+
+enum class InputAction : std::uint8_t {
+    Pressed = 1,
+    Down,
+    Released,
+    Up,
+    Vector2,
+    Scalar,
+    ScalarEvent,
+    PressedRepeat
+};
 
 class ComponentWriter {
 public:
@@ -81,7 +103,10 @@ public:
 
     std::uint16_t localPort() const { return server_.localPort(); }
 
-    std::vector<Event> poll(Registry& registry)
+    using InterceptMessage = std::function<bool(const Event&)>;
+
+    std::vector<Event> poll(Registry& registry,
+                            const InterceptMessage& interceptMessage = {})
     {
         auto events = server_.poll();
         for (const auto& event : events) {
@@ -91,10 +116,13 @@ public:
             } else if (event.type == EventType::Disconnected) {
                 removePeer(registry, event.peerId);
             } else if (event.type == EventType::Message) {
+                if (interceptMessage && interceptMessage(event))
+                    continue;
                 const auto player = entityForPeer(event.peerId);
                 if (player)
                     handleCommand_(registry, *player, event);
             }
+
         }
         return events;
     }
@@ -105,6 +133,15 @@ public:
         if (it == peerEntities_.end())
             return std::nullopt;
         return it->second;
+    }
+
+    std::optional<std::uint32_t> peerForEntity(Entity entity) const
+    {
+        for (const auto& peer : peerEntities_) {
+            if (peer.second == entity)
+                return peer.first;
+        }
+        return std::nullopt;
     }
 
     std::vector<std::uint32_t> connectedPeerIds() const
@@ -468,13 +505,348 @@ private:
     std::uint32_t lastServerTick_ = 0;
 };
 
+namespace detail {
+
+struct InputKey {
+    std::uint8_t device;
+    std::uint8_t action;
+    std::int32_t code;
+
+    bool operator<(const InputKey& other) const
+    {
+        if (device != other.device) return device < other.device;
+        if (action != other.action) return action < other.action;
+        return code < other.code;
+    }
+};
+
+struct InputRecord {
+    InputKey key;
+    bool button;
+    float x;
+    float y;
+};
+
+inline bool encodeInputPacket(const std::vector<InputRecord>& records,
+                              PacketWriter& packet)
+{
+    constexpr std::uint32_t magic = 0x31504E49;
+    if (records.size() > 255 || !packet.writeU32(magic) ||
+        !packet.writeU8(1) ||
+        !packet.writeU8(static_cast<std::uint8_t>(records.size())))
+        return false;
+
+    for (const auto& record : records) {
+        if (!packet.writeU8(record.key.device) ||
+            !packet.writeU8(record.key.action) ||
+            !packet.writeU32(static_cast<std::uint32_t>(record.key.code)))
+            return false;
+
+        if (record.key.action == static_cast<std::uint8_t>(InputAction::Vector2)) {
+            if (!packet.writeFloat(record.x) || !packet.writeFloat(record.y))
+                return false;
+        } else if (record.key.action ==
+                       static_cast<std::uint8_t>(InputAction::Scalar) ||
+                   record.key.action ==
+                       static_cast<std::uint8_t>(InputAction::ScalarEvent)) {
+            if (!packet.writeFloat(record.x))
+                return false;
+        } else if (!packet.writeU8(record.button ? 1 : 0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool decodeInputPacket(const Event& event,
+                              std::vector<InputRecord>& records)
+{
+    PacketReader reader(event.data);
+    std::uint32_t magic = 0;
+    std::uint8_t version = 0, count = 0;
+    if (!reader.readU32(magic) || magic != 0x31504E49 ||
+        !reader.readU8(version) || version != 1 ||
+        !reader.readU8(count))
+        return false;
+
+    records.clear();
+    records.reserve(count);
+    for (std::uint8_t i = 0; i < count; ++i) {
+        InputRecord record{};
+        std::uint32_t code = 0;
+        if (!reader.readU8(record.key.device) ||
+            !reader.readU8(record.key.action) ||
+            !reader.readU32(code))
+            return false;
+        record.key.code = static_cast<std::int32_t>(code);
+        const auto action = static_cast<InputAction>(record.key.action);
+        const auto device = static_cast<InputDevice>(record.key.device);
+        if (device < InputDevice::Keyboard || device > InputDevice::Touch)
+            return false;
+        if (action == InputAction::Vector2) {
+            if (!reader.readFloat(record.x) || !reader.readFloat(record.y) ||
+                !std::isfinite(record.x) || !std::isfinite(record.y))
+                return false;
+        } else if (action == InputAction::Scalar ||
+                   action == InputAction::ScalarEvent) {
+            if (!reader.readFloat(record.x) || !std::isfinite(record.x))
+                return false;
+        } else if (action == InputAction::Pressed ||
+                   action == InputAction::Down ||
+                   action == InputAction::Released ||
+                   action == InputAction::Up ||
+                   action == InputAction::PressedRepeat) {
+            std::uint8_t value = 0;
+            if (!reader.readU8(value) || value > 1)
+                return false;
+            record.button = value != 0;
+        } else {
+            return false;
+        }
+
+        const bool edge = action == InputAction::Pressed ||
+                          action == InputAction::Released ||
+                          action == InputAction::PressedRepeat ||
+                          action == InputAction::ScalarEvent;
+        if (edge != (event.delivery == Delivery::ReliableOrdered))
+            return false;
+        records.push_back(record);
+    }
+    return reader.remaining() == 0;
+}
+
+template <typename Registry>
+class ClientInputRelay {
+public:
+    using Query = typename Registry::InputQuery;
+    using Value = typename Registry::InputValue;
+
+    std::optional<Value> query(const Query& query, const Value& localValue,
+                               bool connected)
+    {
+        if (!connected)
+            return std::nullopt;
+        const InputKey key{query.device, query.action, query.code};
+        const auto action = static_cast<InputAction>(query.action);
+        if (action == InputAction::Pressed ||
+            action == InputAction::Released ||
+            action == InputAction::PressedRepeat) {
+            if (localValue.button || localValue.x != 0.f)
+                edges_.insert_or_assign(
+                    key, InputRecord{key, true, localValue.x, localValue.y});
+        } else if (action == InputAction::ScalarEvent) {
+            if (localValue.x != 0.f)
+                edgeEvents_.push_back(
+                    InputRecord{key, true, localValue.x, localValue.y});
+        } else {
+            states_.insert_or_assign(
+                key, InputRecord{key, localValue.button, localValue.x,
+                                 localValue.y});
+        }
+        return action == InputAction::Vector2
+            ? std::optional<Value>(localValue)
+            : std::optional<Value>(Value{});
+    }
+
+    template <typename Client>
+    void flush(Client& client)
+    {
+        if (!client.connected()) {
+            edges_.clear();
+            edgeEvents_.clear();
+            states_.clear();
+            return;
+        }
+        std::vector<InputRecord> edgeRecords;
+        edgeRecords.reserve(edges_.size() + edgeEvents_.size());
+        for (const auto& entry : edges_)
+            edgeRecords.push_back(entry.second);
+        edgeRecords.insert(edgeRecords.end(), edgeEvents_.begin(),
+                           edgeEvents_.end());
+        send(client, edgeRecords, true);
+        edges_.clear();
+        edgeEvents_.clear();
+        std::vector<InputRecord> stateRecords;
+        stateRecords.reserve(states_.size());
+        for (const auto& entry : states_)
+            stateRecords.push_back(entry.second);
+        send(client, stateRecords, false);
+        states_.clear();
+    }
+
+private:
+    template <typename Client>
+    static void send(Client& client, const std::vector<InputRecord>& records,
+                     bool reliable)
+    {
+        if (records.empty())
+            return;
+        PacketWriter packet;
+        if (!encodeInputPacket(records, packet))
+            throw std::length_error("Input frame exceeds the packet limit");
+        const bool sent = reliable ? client.sendCommand(packet)
+                                   : client.sendInput(packet);
+        if (!sent)
+            throw std::runtime_error("Failed to send network input frame");
+    }
+
+    std::map<InputKey, InputRecord> edges_;
+    std::vector<InputRecord> edgeEvents_;
+    std::map<InputKey, InputRecord> states_;
+};
+
+template <typename Registry>
+class ServerInputRelay {
+public:
+    using Query = typename Registry::InputQuery;
+    using Value = typename Registry::InputValue;
+
+    void beginFrame()
+    {
+        ++frame_;
+        eventQueues_.clear();
+        eventOffsets_.clear();
+        for (auto state = states_.begin(); state != states_.end();) {
+            const auto action = static_cast<InputAction>(state->first.key.action);
+            if (action == InputAction::Pressed ||
+                action == InputAction::Released ||
+                action == InputAction::PressedRepeat ||
+                frame_ - lastFrame_[state->first.peer] > timeout_frames) {
+                state = states_.erase(state);
+            } else {
+                ++state;
+            }
+        }
+    }
+
+    bool receive(const Event& event)
+    {
+        if (event.data.size() < 4 || event.data[0] != 0x49 ||
+            event.data[1] != 0x4E || event.data[2] != 0x50 ||
+            event.data[3] != 0x31)
+            return false;
+
+        std::vector<InputRecord> records;
+        if (!decodeInputPacket(event, records))
+            return true;
+        lastFrame_[event.peerId] = frame_;
+        for (const auto& record : records) {
+            const PeerInputKey key{event.peerId, record.key};
+            const auto action = static_cast<InputAction>(record.key.action);
+            if (action == InputAction::ScalarEvent)
+                eventQueues_[key].push_back(Value{record.button, record.x,
+                                                  record.y});
+            else
+                states_[key] = Value{record.button, record.x, record.y};
+        }
+        return true;
+    }
+
+    std::optional<Value> query(
+        const ServerEcsAdapter<Registry>& server,
+        typename ServerEcsAdapter<Registry>::Entity entity,
+        const Query& query, const Value&) const
+    {
+        const auto peer = server.peerForEntity(entity);
+        if (!peer)
+            return std::nullopt;
+        const PeerInputKey key{
+            *peer, InputKey{query.device, query.action, query.code}};
+        if (static_cast<InputAction>(query.action) == InputAction::ScalarEvent) {
+            const auto events = eventQueues_.find(key);
+            auto& offset = eventOffsets_[key];
+            if (events == eventQueues_.end() ||
+                offset >= events->second.size())
+                return Value{};
+            return events->second[offset++];
+        }
+        const auto state = states_.find(key);
+        return state == states_.end() ? std::optional<Value>(Value{})
+                                     : std::optional<Value>(state->second);
+    }
+
+    void retainPeers(const std::vector<std::uint32_t>& peers)
+    {
+        const std::unordered_set<std::uint32_t> connected(peers.begin(), peers.end());
+        for (auto state = states_.begin(); state != states_.end();) {
+            if (connected.count(state->first.peer) == 0)
+                state = states_.erase(state);
+            else
+                ++state;
+        }
+        for (auto events = eventQueues_.begin(); events != eventQueues_.end();) {
+            if (connected.count(events->first.peer) == 0)
+                events = eventQueues_.erase(events);
+            else
+                ++events;
+        }
+        for (auto offset = eventOffsets_.begin(); offset != eventOffsets_.end();) {
+            if (connected.count(offset->first.peer) == 0)
+                offset = eventOffsets_.erase(offset);
+            else
+                ++offset;
+        }
+        for (auto peer = lastFrame_.begin(); peer != lastFrame_.end();) {
+            if (connected.count(peer->first) == 0)
+                peer = lastFrame_.erase(peer);
+            else
+                ++peer;
+        }
+    }
+
+private:
+    struct PeerInputKey {
+        std::uint32_t peer;
+        InputKey key;
+
+        bool operator<(const PeerInputKey& other) const
+        {
+            if (peer != other.peer) return peer < other.peer;
+            return key < other.key;
+        }
+    };
+
+    static constexpr std::uint64_t timeout_frames = 10;
+    std::uint64_t frame_ = 0;
+    std::map<PeerInputKey, Value> states_;
+    std::map<PeerInputKey, std::vector<Value>> eventQueues_;
+    mutable std::map<PeerInputKey, std::size_t> eventOffsets_;
+    std::unordered_map<std::uint32_t, std::uint64_t> lastFrame_;
+};
+
+} // namespace detail
+
 template <typename Registry>
 class EcsRegistryReplicationServer {
 public:
+    EcsRegistryReplicationServer() = default;
+    EcsRegistryReplicationServer(const EcsRegistryReplicationServer&) = delete;
+    EcsRegistryReplicationServer& operator=(const EcsRegistryReplicationServer&) = delete;
+
+    ~EcsRegistryReplicationServer()
+    {
+        if (inputRegistry_)
+            inputRegistry_->setInputProvider({});
+    }
+
     std::vector<Event> poll(ServerEcsAdapter<Registry>& server,
                             Registry& registry)
     {
-        return server.poll(registry);
+        if (inputRegistry_ && inputRegistry_ != &registry)
+            inputRegistry_->setInputProvider({});
+        inputRegistry_ = &registry;
+        inputServer_ = &server;
+        inputRelay_.beginFrame();
+        registry.setInputProvider([this](auto entity, const auto& query,
+                                         const auto& local) {
+                if (!inputServer_)
+                    return std::optional<typename Registry::InputValue>{};
+                return inputRelay_.query(*inputServer_, entity, query, local);
+            });
+        auto events = server.poll(
+            registry, [this](const Event& event) { return inputRelay_.receive(event); });
+        inputRelay_.retainPeers(server.connectedPeerIds());
+        return events;
     }
 
     template <typename T>
@@ -496,6 +868,9 @@ public:
 private:
     EcsRegistrySnapshotSerializer<Registry> serializer_;
     EcsReplicationServer replication_;
+    detail::ServerInputRelay<Registry> inputRelay_;
+    Registry* inputRegistry_ = nullptr;
+    ServerEcsAdapter<Registry>* inputServer_ = nullptr;
 };
 
 template <typename Registry>
@@ -518,6 +893,15 @@ public:
                       serializer_.apply(registry, entity, state);
               })
     {
+    }
+
+    EcsRegistryReplicationClient(const EcsRegistryReplicationClient&) = delete;
+    EcsRegistryReplicationClient& operator=(const EcsRegistryReplicationClient&) = delete;
+
+    ~EcsRegistryReplicationClient()
+    {
+        if (inputRegistry_)
+            inputRegistry_->setInputProvider({});
     }
 
     template <typename T>
@@ -558,6 +942,9 @@ public:
 private:
     EcsRegistrySnapshotSerializer<Registry> serializer_;
     EcsReplicationClient<Registry> replication_;
+    detail::ClientInputRelay<Registry> inputRelay_;
+    Registry* inputRegistry_ = nullptr;
+    ClientEcsAdapter<Registry>* inputClient_ = nullptr;
     bool stateApplied_ = true;
 };
 
@@ -605,6 +992,15 @@ template <typename Registry>
 std::vector<Event> EcsRegistryReplicationClient<Registry>::poll(
     ClientEcsAdapter<Registry>& client, Registry& registry)
 {
+    if (inputRegistry_ && inputRegistry_ != &registry)
+        inputRegistry_->setInputProvider({});
+    inputRegistry_ = &registry;
+    inputClient_ = &client;
+    registry.setInputProvider([this](auto, const auto& query, const auto& local) {
+            return inputRelay_.query(query, local,
+                                     inputClient_ && inputClient_->connected());
+        });
+    inputRelay_.flush(client);
     auto events = client.poll(registry, [this](Registry& r, const Event& event) {
         apply(r, event);
     });
