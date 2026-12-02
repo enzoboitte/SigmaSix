@@ -1,0 +1,11 @@
+[package]
+name = "nbnetv2"
+version.workspace = true
+edition.workspace = true
+description = "UDP networking layer (port of libs/nbnetv2) with an ECS adapter for sigma_ecs."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+sigma_ecs = { path = "../sigma_ecs" }

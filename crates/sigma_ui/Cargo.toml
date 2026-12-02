@@ -1,0 +1,14 @@
+[package]
+name = "sigma_ui"
+version.workspace = true
+edition.workspace = true
+description = "SigmaSix raygui-based UI screens described in YAML (port of libs/ui)"
+
+[lib]
+name = "sigma_ui"
+path = "src/lib.rs"
+
+# raygui is compiled into raylib-sys by default (rgui_wrapper.c); its Gui* functions are exposed via raylib::ffi.
+[dependencies]
+raylib = { workspace = true }
+sigma_yaml = { path = "../sigma_yaml" }

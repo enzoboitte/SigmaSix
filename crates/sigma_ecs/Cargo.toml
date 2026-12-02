@@ -1,0 +1,6 @@
+[package]
+name = "sigma_ecs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

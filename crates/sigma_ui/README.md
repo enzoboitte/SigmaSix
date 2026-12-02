@@ -1,0 +1,119 @@
+# sigma_ui · sigma_yaml
+
+- **sigma_yaml** (`crates/sigma_yaml`) : lecture/écriture YAML légère + chiffrement ChaCha20 (format binaire `SSYE`).
+  `sigma_yaml::load_file` détecte seul si le fichier est chiffré.
+- **sigma_ui** (`crates/sigma_ui`) : interfaces raygui décrites en `.yml`.
+- **yml_crypt** (`crates/yml_crypt`) : chiffre les `.yml` des assets.
+- **Éditeur web** (`tools/ui-editor/index.html`) : à ouvrir directement dans le navigateur, génère le `.yml` en clair.
+
+## Utilisation
+
+```rust
+use std::{cell::Cell, rc::Rc};
+use sigma_ui::{load_styles, Screen};
+
+load_styles("assets/ui/styles.yml").ok();
+let mut menu = Screen::new("assets/ui/menu.yml");
+
+// Les callbacks sont des `FnMut(&mut Element)` qui possèdent ce qu'ils capturent :
+// partager l'état extérieur via `Rc<Cell<_>>`.
+let start = Rc::new(Cell::new(false));
+let s = start.clone();
+menu.on("StartCampaign", move |_| s.set(true))
+    .on("Volume", |e| unsafe { raylib::ffi::SetMasterVolume(e.value / 100.0) });
+
+// boucle, entre BeginDrawing() et EndDrawing()
+menu.draw();
+if menu.triggered("OpenSettings") { /* ... */ }
+let volume = menu.value("volume");
+menu.visible = false; // masque tout l'écran
+```
+
+## Format
+
+```yaml
+Screen:                # optionnel : résolution de référence
+  Size: [800, 600]
+  Scale: Fit           # None | Fit (letterbox) | Expand
+Styles:                # optionnel : sinon ui::loadStyles()
+  Tactical: {TextSize: 16, BaseColor: "#1e2a1e", BorderColor: "#6b8f3a", TextColor: "#d8e8c0", BackgroundColor: "#141c14"}
+Elements:              # éléments posés directement sur l'écran (aucune fenêtre obligatoire)
+  - Type: Image
+    Image: "../tds-modern-gui-pixel-art/PNG/HUD/MONEY PANEL/Money Panel HUD.png"
+    Anchor: TopRight
+    Position: [-10, 10]
+  - Type: Window
+    Title: "SigmaSix"
+    Anchor: Center
+    Size: [400, 300]
+    Style: "Tactical"
+    Children:
+      - Type: Button
+        Text: "CAMPAIGN"
+        Position: [120, 120]
+        Size: [160, 40]
+        Action: "StartCampaign"
+```
+
+Ancien format toujours lu : une clé racine par élément (`Window:`, ou `MonNom: {Type: Image, ...}`).
+
+| Clé | Rôle |
+|---|---|
+| `Type` | `Window Panel GroupBox Container Line Label Button LabelButton Toggle ToggleGroup CheckBox ComboBox Dropdown TextBox ValueBox Spinner Slider SliderBar ProgressBar StatusBar Image` |
+| `Position`, `Size` | relatifs au parent ; `Size` absent = taille auto |
+| `Anchor` | `TopLeft Top TopRight Left Center Right BottomLeft Bottom BottomRight` (point d'ancrage dans le parent et pivot de l'élément) |
+| `Text` / `Title`, `Items` | textes ; `Items` pour ToggleGroup, ComboBox, Dropdown |
+| `Value`, `Min`, `Max`, `Checked`, `ShowValue`, `MaxLength` | valeurs des contrôles |
+| `Action` | déclenchée au clic ou au changement de valeur (`on()` / `triggered()`) |
+| `Id` | accès par `find()`, `value()`, `text()`, `set_value()`, `set_text()`, `set_visible()` |
+| `Style` | style nommé (hérité par les enfants d'un conteneur) |
+| `Image`, `Tint` | texture relative au `.yml` (Image, ou Button skinné) |
+| `Tooltip`, `Visible`, `Enabled`, `Closable` | divers |
+
+## Thème et styles
+
+`Theme:` règle le design raygui global, par composant ; `Default` s'applique à tous, puis chaque composant le surcharge
+(`Label Button Toggle CheckBox ComboBox Dropdown TextBox ValueBox Slider ProgressBar StatusBar ScrollBar ListView`).
+`Styles:` définit des styles nommés appliqués via `Style:` à un élément (et hérités par les enfants d'un conteneur).
+Le thème est global à raygui : il s'applique au chargement (`sigma_ui::load_styles()` ou `Theme:` dans un écran).
+
+```yaml
+Theme:
+  Default:
+    TextSize: 16
+    BorderWidth: 2
+    Radius: 4                      # bords arrondis, en pixels
+    BorderColor: "#6b8f3a"
+    BaseColor: "#1e2a1e"
+    TextColor: "#d8e8c0"
+    BaseColorFocused: "#2b3c2b"    # survol
+    BorderColorPressed: "#e0c060"  # clic / actif
+    TextColorDisabled: "#556655"   # Enabled: false
+    BackgroundColor: "#141c14"
+    Font: "fonts/terminal.ttf"     # optionnel, relatif au .yml
+  Button:
+    Radius: 8
+```
+
+| Propriété | Effet |
+|---|---|
+| `{Border,Base,Text}Color[Focused\|Pressed\|Disabled]` | couleurs par état (`#rrggbb` ou `#rrggbbaa`) |
+| `BorderWidth`, `Radius` | épaisseur et arrondi des bordures (px) |
+| `TextSize`, `TextPadding`, `TextSpacing`, `Align` | texte (`Align` : Left/Center/Right) |
+| `BackgroundColor`, `LineColor` | fond des panneaux/fenêtres, lignes et GroupBox (global) |
+| `Font`, `File` | police `.ttf`/`.otf`, style raygui `.rgs` (thème uniquement) |
+
+Différence avec l'ancienne version C++ : le raygui fourni par `raylib-sys` n'a pas de hook d'arrondi, `Radius` est donc émulé uniquement pour les `Button`.
+
+Non supporté par le parseur : ancres/alias YAML et scalaires multilignes (`|`, `>`).
+
+## Chiffrement
+
+`yml_crypt pack assets <dest>` copie les assets (hors `.psd`) et chiffre chaque `.yml` ; un `.yml` invalide fait échouer la commande.
+
+```bash
+SIGMA_YAML_KEY="ma-cle-secrete" cargo build --workspace
+cargo run -p yml_crypt -- pack assets build/assets
+```
+
+La clé (`SIGMA_YAML_KEY`, lue à la compilation, sinon clé par défaut) est intégrée au binaire : protection contre la lecture/modification directe, pas contre la rétro-ingénierie.

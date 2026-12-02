@@ -1,0 +1,1012 @@
+//! `sigma_ui` — Rust port of the SigmaSix `libs/ui` C++ library: raygui screens described in YAML.
+//!
+//! ```ignore
+//! use std::{cell::Cell, rc::Rc};
+//! use sigma_ui::{load_styles, Screen};
+//!
+//! load_styles("assets/ui/styles.yml").ok();
+//! let mut pause = Screen::new("assets/ui/pause_menu.yml");
+//! pause.set_value("volume", 0.8);
+//! pause.visible = false;
+//!
+//! // Callbacks are `FnMut(&mut Element)` and own what they capture. To change state outside the
+//! // screen (quit flag, hiding the screen itself...), share it with `Rc<Cell<_>>`:
+//! let quit = Rc::new(Cell::new(false));
+//! let resume = Rc::new(Cell::new(false));
+//! let volume = Rc::new(Cell::new(0.8f32));
+//! let (q, r, v) = (quit.clone(), resume.clone(), volume.clone());
+//! pause
+//!     .on("Resume", move |_| r.set(true))
+//!     .on("Quit", move |_| q.set(true))
+//!     .on("VolumeChanged", move |e| v.set(e.value));
+//!
+//! // in the loop, between BeginDrawing() and EndDrawing():
+//! pause.draw();
+//! if resume.take() { pause.visible = false; }   // a callback cannot borrow `pause` itself
+//! if quit.get() { /* leave the loop */ }
+//! // Without callbacks: `pause.triggered("Quit")` is true for the frame where the action fired.
+//! ```
+//!
+//! Difference with the C++ build: the C++ injects a rounded-rectangle hook into `raygui.h`; the
+//! raygui bundled in `raylib-sys` has no such hook, so `Radius` is emulated for `Button` only.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::ffi::CString;
+use std::os::raw::c_char;
+use std::ptr;
+
+use raylib::ffi;
+pub use raylib::ffi::{Color, Rectangle, Texture2D, Vector2};
+use sigma_yaml::Node;
+
+const MAX_CONTROLS: i32 = 16;
+const MAX_PROPS_BASE: i32 = 16;
+const WHITE: Color = Color { r: 255, g: 255, b: 255, a: 255 };
+
+const DEFAULT: i32 = ffi::GuiControl::DEFAULT as i32;
+const LABEL: i32 = ffi::GuiControl::LABEL as i32;
+const BUTTON: i32 = ffi::GuiControl::BUTTON as i32;
+const TOGGLE: i32 = ffi::GuiControl::TOGGLE as i32;
+const TEXT_SIZE: i32 = ffi::GuiDefaultProperty::TEXT_SIZE as i32;
+const TEXT_ALIGNMENT: i32 = ffi::GuiControlProperty::TEXT_ALIGNMENT as i32;
+const BORDER_WIDTH: i32 = ffi::GuiControlProperty::BORDER_WIDTH as i32;
+const STATE_DISABLED: i32 = ffi::GuiState::STATE_DISABLED as i32;
+const STATE_FOCUSED: i32 = ffi::GuiState::STATE_FOCUSED as i32;
+const STATE_PRESSED: i32 = ffi::GuiState::STATE_PRESSED as i32;
+const MOUSE_LEFT: i32 = ffi::MouseButton::MOUSE_BUTTON_LEFT as i32;
+
+const ANCHORS: [&str; 9] = ["TopLeft", "Top", "TopRight", "Left", "Center", "Right", "BottomLeft", "Bottom", "BottomRight"];
+
+/// raygui style: per-state colours, border, padding... plus SigmaUi extensions.
+#[derive(Debug, Clone, Default)]
+pub struct Style {
+    pub props: Vec<(i32, i32)>,
+    pub text_size: i32,
+    pub radius: f32,
+    pub file: String,
+    pub font: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Element {
+    pub r#type: String,
+    pub id: String,
+    pub text: String,
+    pub action: String,
+    pub style: String,
+    pub image: String,
+    pub tooltip: String,
+    pub items: Vec<String>,
+    pub pos: Vector2,
+    pub size: Vector2,
+    pub anchor: i32,
+    pub value: f32,
+    pub min: f32,
+    pub max: f32,
+    pub visible: bool,
+    pub enabled: bool,
+    pub closable: bool,
+    pub show_value: bool,
+    pub edit: bool,
+    pub tint: Color,
+    /// NUL-terminated edit buffer (TextBox only).
+    pub buffer: Vec<u8>,
+    pub bounds: Rectangle,
+    pub children: Vec<Element>,
+}
+
+impl Default for Element {
+    fn default() -> Self {
+        Self {
+            r#type: String::new(),
+            id: String::new(),
+            text: String::new(),
+            action: String::new(),
+            style: String::new(),
+            image: String::new(),
+            tooltip: String::new(),
+            items: Vec::new(),
+            pos: Vector2 { x: 0.0, y: 0.0 },
+            size: Vector2 { x: 0.0, y: 0.0 },
+            anchor: 0,
+            value: 0.0,
+            min: 0.0,
+            max: 100.0,
+            visible: true,
+            enabled: true,
+            closable: true,
+            show_value: false,
+            edit: false,
+            tint: WHITE,
+            buffer: Vec::new(),
+            bounds: Rectangle { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
+            children: Vec::new(),
+        }
+    }
+}
+
+impl Element {
+    fn set_buffer(&mut self, t: &str) {
+        if self.buffer.is_empty() {
+            return;
+        }
+        self.buffer.fill(0);
+        let n = t.len().min(self.buffer.len() - 1);
+        self.buffer[..n].copy_from_slice(&t.as_bytes()[..n]);
+    }
+
+    fn buffer_text(&self) -> String {
+        let end = self.buffer.iter().position(|&b| b == 0).unwrap_or(self.buffer.len());
+        String::from_utf8_lossy(&self.buffer[..end]).into_owned()
+    }
+}
+
+pub type Handler = Box<dyn FnMut(&mut Element)>;
+
+// ---------------------------------------------------------------------------------------------
+// Global state (raygui's style is global too)
+
+struct Globals {
+    styles: HashMap<String, Style>,
+    theme_radius: [f32; MAX_CONTROLS as usize],
+    style_radius: f32,
+    text_size: i32,
+    font: Option<ffi::Font>,
+    radius: f32,
+}
+
+thread_local! {
+    static G: RefCell<Globals> = RefCell::new(Globals {
+        styles: HashMap::new(),
+        theme_radius: {
+            let mut r = [-1.0; MAX_CONTROLS as usize];
+            r[0] = 0.0;
+            r
+        },
+        style_radius: -1.0,
+        text_size: 10,
+        font: None,
+        radius: 0.0,
+    });
+}
+
+fn cstr(s: &str) -> CString {
+    CString::new(s.replace('\0', "")).unwrap_or_default()
+}
+
+fn opt_ptr(s: &Option<CString>) -> *const c_char {
+    s.as_ref().map_or(ptr::null(), |c| c.as_ptr())
+}
+
+fn warn(msg: &str) {
+    let fmt = cstr("%s");
+    let m = cstr(msg);
+    unsafe { ffi::TraceLog(ffi::TraceLogLevel::LOG_WARNING as i32, fmt.as_ptr(), m.as_ptr()) };
+}
+
+fn dir_of(path: &str) -> String {
+    path.rfind(['/', '\\']).map_or(String::new(), |i| path[..=i].to_string())
+}
+
+fn vec2(n: &Node, def: Vector2) -> Vector2 {
+    let v = n.as_floats();
+    if v.len() >= 2 {
+        Vector2 { x: v[0], y: v[1] }
+    } else {
+        def
+    }
+}
+
+fn color(n: &Node) -> u32 {
+    let mut s = n.as_string();
+    if s.is_empty() {
+        return 0;
+    }
+    if s.starts_with('#') {
+        s.remove(0);
+    }
+    if s.len() == 6 {
+        s.push_str("ff");
+    }
+    u32::from_str_radix(&s, 16).unwrap_or(0)
+}
+
+fn control(t: &str) -> i32 {
+    use ffi::GuiControl::*;
+    let c = match t {
+        "Default" => DEFAULT,
+        "Label" => LABEL,
+        "Button" | "LabelButton" => BUTTON,
+        "Toggle" | "ToggleGroup" => TOGGLE,
+        "CheckBox" => CHECKBOX,
+        "ComboBox" => COMBOBOX,
+        "Dropdown" => DROPDOWNBOX,
+        "TextBox" => TEXTBOX,
+        "ValueBox" | "Spinner" => VALUEBOX,
+        "Slider" | "SliderBar" => SLIDER,
+        "ProgressBar" => PROGRESSBAR,
+        "StatusBar" => STATUSBAR,
+        "ScrollBar" => SCROLLBAR,
+        "ListView" => LISTVIEW,
+        _ => return -1,
+    };
+    c as i32
+}
+
+fn property(key: &str) -> i32 {
+    use ffi::GuiControlProperty::*;
+    use ffi::GuiDefaultProperty::*;
+    match key {
+        "BorderWidth" => return BORDER_WIDTH as i32,
+        "TextPadding" => return TEXT_PADDING as i32,
+        "Align" => return TEXT_ALIGNMENT as i32,
+        "TextSpacing" => return TEXT_SPACING as i32,
+        "LineColor" => return LINE_COLOR as i32,
+        "BackgroundColor" => return BACKGROUND_COLOR as i32,
+        "TextLineSpacing" => return TEXT_LINE_SPACING as i32,
+        _ => {}
+    }
+    for (st, state) in ["", "Focused", "Pressed", "Disabled"].iter().enumerate() {
+        for (p, part) in ["Border", "Base", "Text"].iter().enumerate() {
+            if key == format!("{part}Color{state}") {
+                return (p + 3 * st) as i32;
+            }
+        }
+    }
+    -1
+}
+
+fn parse_style(n: &Node) -> Style {
+    let mut s = Style { radius: -1.0, ..Default::default() };
+    if !n.is_map() {
+        return s;
+    }
+    for (key, v) in n.keys().iter().zip(n.items()) {
+        match key.as_str() {
+            "TextSize" => s.text_size = v.as_int() as i32,
+            "Radius" => s.radius = v.as_float(),
+            "File" => s.file = v.as_string(),
+            "Font" => s.font = v.as_string(),
+            _ => {
+                let p = property(key);
+                if p < 0 {
+                    continue;
+                }
+                let value = if key.contains("Color") {
+                    color(v) as i32
+                } else if p == TEXT_ALIGNMENT {
+                    match v.as_string().as_str() {
+                        "Left" => 0,
+                        "Right" => 2,
+                        "Center" => 1,
+                        _ => v.as_int_or(1) as i32,
+                    }
+                } else {
+                    v.as_int() as i32
+                };
+                s.props.push((p, value));
+            }
+        }
+    }
+    s
+}
+
+fn read_styles(styles: &Node) {
+    if !styles.is_map() {
+        return;
+    }
+    let parsed: Vec<(String, Style)> = styles.keys().iter().zip(styles.items()).map(|(k, v)| (k.clone(), parse_style(v))).collect();
+    G.with(|g| g.borrow_mut().styles.extend(parsed));
+}
+
+/// Applies a style for the duration of a draw (children included), then restores raygui's state.
+struct StyleScope {
+    text_size: i32,
+    style_radius: f32,
+    radius: f32,
+    saved: Vec<(i32, i32, i32)>,
+}
+
+impl StyleScope {
+    fn new(e: &Element, scale: f32) -> Self {
+        let (style, prev) = G.with(|g| {
+            let g = g.borrow();
+            (g.styles.get(&e.style).cloned(), (g.text_size, g.style_radius, g.radius))
+        });
+        let mut scope = Self { text_size: prev.0, style_radius: prev.1, radius: prev.2, saved: Vec::new() };
+        let c = control(&e.r#type).max(0);
+        let text_size = G.with(|g| {
+            let mut g = g.borrow_mut();
+            if let Some(s) = &style {
+                if s.text_size != 0 {
+                    g.text_size = s.text_size;
+                }
+                if s.radius >= 0.0 {
+                    g.style_radius = s.radius;
+                }
+            }
+            let r = if g.style_radius >= 0.0 {
+                g.style_radius
+            } else if g.theme_radius[c as usize] >= 0.0 {
+                g.theme_radius[c as usize]
+            } else {
+                g.theme_radius[DEFAULT as usize]
+            };
+            g.radius = scale * r;
+            g.text_size
+        });
+        scope.set(DEFAULT, TEXT_SIZE, (text_size as f32 * scale + 0.5) as i32);
+        if let Some(s) = &style {
+            for &(p, v) in &s.props {
+                scope.set(if p >= MAX_PROPS_BASE { DEFAULT } else { c }, p, v);
+            }
+        }
+        scope
+    }
+
+    // DEFAULT propagates to every control: save each one to restore the theme intact.
+    fn set(&mut self, c: i32, p: i32, v: i32) {
+        unsafe {
+            if c == DEFAULT && p < MAX_PROPS_BASE {
+                for k in 1..MAX_CONTROLS {
+                    self.saved.push((k, p, ffi::GuiGetStyle(k, p)));
+                }
+            }
+            self.saved.push((c, p, ffi::GuiGetStyle(c, p)));
+            ffi::GuiSetStyle(c, p, v);
+        }
+    }
+}
+
+impl Drop for StyleScope {
+    fn drop(&mut self) {
+        G.with(|g| {
+            let mut g = g.borrow_mut();
+            g.text_size = self.text_size;
+            g.style_radius = self.style_radius;
+            g.radius = self.radius;
+        });
+        for &(c, p, v) in self.saved.iter().rev() {
+            unsafe { ffi::GuiSetStyle(c, p, v) };
+        }
+    }
+}
+
+// Elements that capture the mouse and hide what is below; texts, images and decorative frames let it through.
+fn blocks_mouse(e: &Element) -> bool {
+    !matches!(e.r#type.as_str(), "Container" | "GroupBox" | "Line" | "Label" | "Image" | "StatusBar" | "ProgressBar")
+}
+
+// Last element drawn under the mouse = topmost one (Dropdowns are drawn last, hence the 2nd pass).
+// Elements are identified by address; it is only compared, never dereferenced.
+fn hit_test(e: &Element, mouse: Vector2, dropdowns: bool, hit: &mut usize) {
+    if !e.visible {
+        return;
+    }
+    if (e.r#type == "Dropdown") == dropdowns && blocks_mouse(e) && unsafe { ffi::CheckCollisionPointRec(mouse, e.bounds) } {
+        *hit = e as *const Element as usize;
+    }
+    for c in &e.children {
+        hit_test(c, mouse, dropdowns, hit);
+    }
+}
+
+fn element_at<'a>(root: &'a Element, path: &[usize]) -> Option<&'a Element> {
+    path.iter().try_fold(root, |e, &i| e.children.get(i))
+}
+
+fn element_at_mut<'a>(root: &'a mut Element, path: &[usize]) -> Option<&'a mut Element> {
+    path.iter().try_fold(root, |e, &i| e.children.get_mut(i))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Public API
+
+/// Applies "Theme:" (global raygui design per component). `dir` prefixes `File`/`Font` paths.
+pub fn apply_theme(theme: &Node, dir: &str) {
+    let apply = |name: &str, node: &Node| {
+        let c = control(name);
+        if c < 0 {
+            return warn(&format!("UI: composant de thème inconnu '{name}'"));
+        }
+        let s = parse_style(node);
+        unsafe {
+            if !s.file.is_empty() {
+                let f = cstr(&format!("{dir}{}", s.file));
+                ffi::GuiLoadStyle(f.as_ptr());
+            }
+            for &(p, v) in &s.props {
+                ffi::GuiSetStyle(if p >= MAX_PROPS_BASE { DEFAULT } else { c }, p, v);
+            }
+            if s.text_size != 0 {
+                ffi::GuiSetStyle(DEFAULT, TEXT_SIZE, s.text_size);
+            }
+        }
+        if s.radius >= 0.0 {
+            G.with(|g| g.borrow_mut().theme_radius[c as usize] = s.radius);
+        }
+        if !s.font.is_empty() {
+            let old = G.with(|g| g.borrow_mut().font.take());
+            unsafe {
+                if let Some(f) = old {
+                    if f.texture.id != 0 {
+                        ffi::UnloadFont(f);
+                    }
+                }
+                let path = cstr(&format!("{dir}{}", s.font));
+                let font = ffi::LoadFontEx(path.as_ptr(), ffi::GuiGetStyle(DEFAULT, TEXT_SIZE) * 2, ptr::null_mut(), 0);
+                ffi::GuiSetFont(font);
+                G.with(|g| g.borrow_mut().font = Some(font));
+            }
+        }
+    };
+    if theme.has("Default") {
+        apply("Default", theme.get("Default"));
+    }
+    if theme.is_map() {
+        for (k, v) in theme.keys().iter().zip(theme.items()) {
+            if k != "Default" {
+                apply(k, v);
+            }
+        }
+    }
+}
+
+/// Loads "Styles:" (named styles) and "Theme:" (global raygui design per component).
+/// A file with neither key is read as a map of named styles.
+pub fn load_styles(path: &str) -> Result<(), String> {
+    let doc = sigma_yaml::load_file(path)?;
+    if doc.has("Theme") {
+        apply_theme(doc.get("Theme"), &dir_of(path));
+    }
+    if doc.has("Styles") || !doc.has("Theme") {
+        read_styles(if doc.has("Styles") { doc.get("Styles") } else { &doc });
+    }
+    Ok(())
+}
+
+struct Ctx<'a> {
+    textures: &'a HashMap<String, Texture2D>,
+    handlers: &'a mut HashMap<String, Handler>,
+    fired: &'a mut HashSet<String>,
+    late: &'a mut Vec<Vec<usize>>,
+    hit: usize,
+    path: Vec<usize>,
+}
+
+impl Ctx<'_> {
+    fn fire(&mut self, e: &mut Element) {
+        if e.action.is_empty() {
+            return;
+        }
+        self.fired.insert(e.action.clone());
+        if let Some(h) = self.handlers.get_mut(&e.action) {
+            h(e);
+        }
+    }
+}
+
+pub struct Screen {
+    pub visible: bool,
+    pub root: Element,
+    dir: String,
+    reference: Vector2,
+    offset: Vector2,
+    scale_mode: i32,
+    textures: HashMap<String, Texture2D>,
+    handlers: HashMap<String, Handler>,
+    fired: HashSet<String>,
+    late: Vec<Vec<usize>>,
+    hit: usize, // only interactive element under the mouse (the topmost one)
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            root: Element::default(),
+            dir: String::new(),
+            reference: Vector2 { x: 0.0, y: 0.0 },
+            offset: Vector2 { x: 0.0, y: 0.0 },
+            scale_mode: 0,
+            textures: HashMap::new(),
+            handlers: HashMap::new(),
+            fired: HashSet::new(),
+            late: Vec::new(),
+            hit: 0,
+        }
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        for (_, t) in self.textures.drain() {
+            unsafe { ffi::UnloadTexture(t) };
+        }
+    }
+}
+
+impl Screen {
+    /// Loads a screen; on failure logs a raylib warning and returns an empty screen.
+    /// Must be called after the window is created (textures are loaded).
+    pub fn new(path: &str) -> Self {
+        let mut s = Self::default();
+        if let Err(e) = s.load(path) {
+            warn(&format!("UI: {e}"));
+        }
+        s
+    }
+
+    pub fn load(&mut self, path: &str) -> Result<(), String> {
+        let doc = sigma_yaml::load_file(path)?;
+        self.dir = dir_of(path);
+        self.root = Element { r#type: "Container".into(), ..Default::default() };
+        self.hit = 0;
+        self.late.clear();
+        if !doc.is_map() {
+            return Ok(());
+        }
+        for (key, node) in doc.keys().iter().zip(doc.items()) {
+            match key.as_str() {
+                "Styles" => read_styles(node),
+                "Theme" => apply_theme(node, &self.dir),
+                "Screen" => {
+                    self.reference = vec2(node.get("Size"), Vector2 { x: 0.0, y: 0.0 });
+                    self.scale_mode = match node.get("Scale").as_string().as_str() {
+                        "Fit" => 1,
+                        "Expand" => 2,
+                        _ => 0,
+                    };
+                }
+                "Elements" => {
+                    for child in node.items() {
+                        let e = self.parse_element(child, "");
+                        self.root.children.push(e);
+                    }
+                }
+                _ => {
+                    let e = self.parse_element(node, key);
+                    self.root.children.push(e);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn parse_element(&mut self, n: &Node, ty: &str) -> Element {
+        let mut e = Element {
+            r#type: n.get("Type").as_string_or(ty),
+            id: n.get("Id").as_string(),
+            text: n.get("Text").as_string_or(&n.get("Title").as_string()),
+            action: n.get("Action").as_string(),
+            style: n.get("Style").as_string(),
+            tooltip: n.get("Tooltip").as_string(),
+            items: n.get("Items").as_strings(),
+            pos: vec2(n.get("Position"), Vector2 { x: 0.0, y: 0.0 }),
+            size: vec2(n.get("Size"), Vector2 { x: 0.0, y: 0.0 }),
+            min: n.get("Min").as_float_or(0.0),
+            max: n.get("Max").as_float_or(100.0),
+            value: n.get("Value").as_float_or(if n.get("Checked").as_bool() { 1.0 } else { 0.0 }),
+            visible: n.get("Visible").as_bool_or(true),
+            enabled: n.get("Enabled").as_bool_or(true),
+            closable: n.get("Closable").as_bool_or(true),
+            show_value: n.get("ShowValue").as_bool(),
+            ..Default::default()
+        };
+        let anchor = n.get("Anchor").as_string_or("TopLeft");
+        e.anchor = (ANCHORS.iter().position(|a| *a == anchor).unwrap_or(ANCHORS.len()) % 9) as i32;
+        let tint = color(n.get("Tint"));
+        e.tint = if tint != 0 { unsafe { ffi::GetColor(tint) } } else { WHITE };
+        if e.r#type == "TextBox" {
+            e.buffer = vec![0; n.get("MaxLength").as_int_or(64).max(0) as usize + 1];
+            let t = e.text.clone();
+            e.set_buffer(&t);
+        }
+        e.image = n.get("Image").as_string();
+        if !e.image.is_empty() && !self.textures.contains_key(&e.image) {
+            let p = cstr(&format!("{}{}", self.dir, e.image));
+            let tex = unsafe { ffi::LoadTexture(p.as_ptr()) };
+            self.textures.insert(e.image.clone(), tex);
+        }
+        for child in n.get("Children").items() {
+            let c = self.parse_element(child, "");
+            e.children.push(c);
+        }
+        e
+    }
+
+    /// Registers the callback of an action (replaces the previous one). Chainable.
+    pub fn on(&mut self, action: &str, handler: impl FnMut(&mut Element) + 'static) -> &mut Self {
+        self.handlers.insert(action.to_string(), Box::new(handler));
+        self
+    }
+
+    /// True if `action` fired during the last `draw()`.
+    pub fn triggered(&self, action: &str) -> bool {
+        self.fired.contains(action)
+    }
+
+    pub fn find(&mut self, id: &str) -> Option<&mut Element> {
+        fn search<'a>(e: &'a mut Element, id: &str) -> Option<&'a mut Element> {
+            if e.id == id {
+                return Some(e);
+            }
+            e.children.iter_mut().find_map(|c| search(c, id))
+        }
+        if id.is_empty() {
+            None
+        } else {
+            search(&mut self.root, id)
+        }
+    }
+
+    pub fn value(&mut self, id: &str) -> f32 {
+        self.find(id).map_or(0.0, |e| e.value)
+    }
+
+    pub fn text(&mut self, id: &str) -> String {
+        self.find(id).map_or_else(String::new, |e| e.text.clone())
+    }
+
+    pub fn set_value(&mut self, id: &str, v: f32) {
+        if let Some(e) = self.find(id) {
+            e.value = v;
+        }
+    }
+
+    pub fn set_text(&mut self, id: &str, t: &str) {
+        if let Some(e) = self.find(id) {
+            e.text = t.to_string();
+            e.set_buffer(t);
+        }
+    }
+
+    pub fn set_visible(&mut self, id: &str, v: bool) {
+        if let Some(e) = self.find(id) {
+            e.visible = v;
+        }
+    }
+
+    /// Draws the screen and fires actions. Call between BeginDrawing() and EndDrawing().
+    pub fn draw(&mut self) {
+        self.fired.clear();
+        if !self.visible {
+            return;
+        }
+        let (sw, sh) = unsafe { (ffi::GetScreenWidth() as f32, ffi::GetScreenHeight() as f32) };
+        let mut scale = 1.0;
+        let mut area = Rectangle { x: 0.0, y: 0.0, width: sw, height: sh };
+        let mut offset = Vector2 { x: 0.0, y: 0.0 };
+        let r = self.reference;
+        if self.scale_mode != 0 && r.x > 0.0 && r.y > 0.0 {
+            scale = (sw / r.x).min(sh / r.y);
+            if self.scale_mode == 1 {
+                area = Rectangle { x: 0.0, y: 0.0, width: r.x, height: r.y };
+                offset = Vector2 { x: (sw - r.x * scale) / 2.0, y: (sh - r.y * scale) / 2.0 };
+            } else {
+                area = Rectangle { x: 0.0, y: 0.0, width: sw / scale, height: sh / scale };
+            }
+        }
+        self.offset = offset;
+
+        let dropdown_open = self.late.iter().any(|p| element_at(&self.root, p).is_some_and(|e| e.edit));
+        self.late.clear();
+        unsafe {
+            let ts = ffi::GuiGetStyle(DEFAULT, TEXT_SIZE);
+            G.with(|g| g.borrow_mut().text_size = ts);
+            ffi::GuiEnableTooltip();
+            if dropdown_open {
+                ffi::GuiLock();
+            }
+        }
+        layout(&mut self.root, area, scale, self.offset, &self.textures);
+        // Frozen while the button is held: a drag (slider...) does not move to the hovered element.
+        unsafe {
+            if !ffi::IsMouseButtonDown(MOUSE_LEFT) {
+                self.hit = 0;
+                let m = ffi::GetMousePosition();
+                hit_test(&self.root, m, false, &mut self.hit);
+                hit_test(&self.root, m, true, &mut self.hit);
+            }
+        }
+        let mut ctx = Ctx {
+            textures: &self.textures,
+            handlers: &mut self.handlers,
+            fired: &mut self.fired,
+            late: &mut self.late,
+            hit: self.hit,
+            path: Vec::new(),
+        };
+        draw_element(&mut self.root, scale, &mut ctx);
+        if dropdown_open {
+            unsafe { ffi::GuiUnlock() };
+        }
+        let late = ctx.late.clone();
+        for path in &late {
+            let Some(e) = element_at_mut(&mut self.root, path) else { continue };
+            let _style = StyleScope::new(e, scale);
+            let mut active = e.value as i32;
+            let items = cstr(&e.items.join(";"));
+            unsafe {
+                let covered = ctx.hit != e as *const Element as usize
+                    && !e.edit
+                    && !ffi::GuiIsLocked()
+                    && ffi::CheckCollisionPointRec(ffi::GetMousePosition(), e.bounds);
+                if covered {
+                    ffi::GuiLock();
+                }
+                let toggled = ffi::GuiDropdownBox(e.bounds, items.as_ptr(), &mut active, e.edit) != 0;
+                if covered {
+                    ffi::GuiUnlock();
+                }
+                if toggled {
+                    e.edit = !e.edit;
+                    if !e.edit && active != e.value as i32 {
+                        e.value = active as f32;
+                        ctx.fire(e);
+                    }
+                }
+            }
+        }
+        unsafe { ffi::GuiSetTooltip(ptr::null()) };
+    }
+}
+
+fn layout(e: &mut Element, parent: Rectangle, scale: f32, offset: Vector2, textures: &HashMap<String, Texture2D>) {
+    let mut size = e.size;
+    if size.x <= 0.0 || size.y <= 0.0 {
+        let style_ts = G.with(|g| g.borrow().styles.get(&e.style).map_or(0, |s| s.text_size));
+        let text_size = unsafe { ffi::GuiGetStyle(DEFAULT, TEXT_SIZE) }.max(style_ts);
+        size = match e.r#type.as_str() {
+            "Container" | "Window" | "Panel" => Vector2 { x: parent.width, y: parent.height },
+            "Label" => {
+                let t = cstr(&e.text);
+                Vector2 { x: unsafe { ffi::MeasureText(t.as_ptr(), text_size) } as f32 + 8.0, y: text_size as f32 + 8.0 }
+            }
+            "CheckBox" => Vector2 { x: 20.0, y: 20.0 },
+            "Image" if textures.contains_key(&e.image) => {
+                let t = &textures[&e.image];
+                Vector2 { x: t.width as f32, y: t.height as f32 }
+            }
+            _ => Vector2 { x: 120.0, y: 30.0 },
+        };
+    }
+    let ax = (e.anchor % 3) as f32 / 2.0;
+    let ay = (e.anchor / 3) as f32 / 2.0;
+    let r = Rectangle {
+        x: parent.x + parent.width * ax - size.x * ax + e.pos.x,
+        y: parent.y + parent.height * ay - size.y * ay + e.pos.y,
+        width: size.x,
+        height: size.y,
+    };
+    e.bounds = Rectangle { x: offset.x + r.x * scale, y: offset.y + r.y * scale, width: r.width * scale, height: r.height * scale };
+    for c in &mut e.children {
+        layout(c, r, scale, offset, textures);
+    }
+}
+
+// Emulates the C++ rounded-rectangle hook for buttons: draws the rounded frame, then the raygui
+// button with transparent border/base colours so only its text is drawn on top.
+unsafe fn rounded_button(b: Rectangle, text: *const c_char) -> bool {
+    let radius = G.with(|g| g.borrow().radius);
+    let side = b.width.min(b.height);
+    if radius <= 0.0 || side <= 0.0 {
+        return ffi::GuiButton(b, text) != 0;
+    }
+    let mut state = ffi::GuiGetState();
+    if state != STATE_DISABLED && !ffi::GuiIsLocked() && ffi::CheckCollisionPointRec(ffi::GetMousePosition(), b) {
+        state = if ffi::IsMouseButtonDown(MOUSE_LEFT) { STATE_PRESSED } else { STATE_FOCUSED };
+    }
+    let roundness = (2.0 * radius / side).min(1.0);
+    let border = ffi::GuiGetStyle(BUTTON, BORDER_WIDTH);
+    let border_color = ffi::GetColor(ffi::GuiGetStyle(BUTTON, 3 * state) as u32);
+    let base_color = ffi::GetColor(ffi::GuiGetStyle(BUTTON, 1 + 3 * state) as u32);
+    if base_color.a != 0 {
+        ffi::DrawRectangleRounded(b, roundness, 8, base_color);
+    }
+    if border > 0 && border_color.a != 0 {
+        ffi::DrawRectangleRoundedLinesEx(b, roundness, 8, border as f32, border_color);
+    }
+    let saved: Vec<(i32, i32)> = (0..4).flat_map(|s| [3 * s, 1 + 3 * s]).map(|p| (p, ffi::GuiGetStyle(BUTTON, p))).collect();
+    for &(p, _) in &saved {
+        ffi::GuiSetStyle(BUTTON, p, 0);
+    }
+    let clicked = ffi::GuiButton(b, text) != 0;
+    for &(p, v) in &saved {
+        ffi::GuiSetStyle(BUTTON, p, v);
+    }
+    clicked
+}
+
+fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx) {
+    if !e.visible {
+        return;
+    }
+    let prev_state = unsafe { ffi::GuiGetState() };
+    if !e.enabled {
+        unsafe { ffi::GuiSetState(STATE_DISABLED) };
+    }
+    let tooltip = (!e.tooltip.is_empty()).then(|| cstr(&e.tooltip));
+    unsafe { ffi::GuiSetTooltip(opt_ptr(&tooltip)) };
+
+    {
+        let _style = StyleScope::new(e, scale);
+        let b = e.bounds;
+        let text_c = (!e.text.is_empty()).then(|| cstr(&e.text));
+        let text = opt_ptr(&text_c);
+        let t = e.r#type.clone();
+        let me = e as *const Element as usize;
+        unsafe {
+            // Covered by an element above: drawn normally but without hover nor click.
+            let covered = ctx.hit != me && !e.edit && !ffi::GuiIsLocked() && ffi::CheckCollisionPointRec(ffi::GetMousePosition(), b);
+            if covered {
+                ffi::GuiLock();
+            }
+            let mut v = e.value;
+            let mut iv = v as i32;
+            let mut bv = v != 0.0;
+
+            if let Some(tx) = ctx.textures.get(&e.image) {
+                let hover = t == "Button"
+                    && ffi::GuiGetState() != STATE_DISABLED
+                    && !ffi::GuiIsLocked()
+                    && ffi::CheckCollisionPointRec(ffi::GetMousePosition(), b);
+                let tint = if hover {
+                    ffi::ColorBrightness(e.tint, if ffi::IsMouseButtonDown(MOUSE_LEFT) { -0.25 } else { 0.15 })
+                } else {
+                    e.tint
+                };
+                let src = Rectangle { x: 0.0, y: 0.0, width: tx.width as f32, height: tx.height as f32 };
+                ffi::DrawTexturePro(*tx, src, b, Vector2 { x: 0.0, y: 0.0 }, 0.0, tint);
+                if !text.is_null() && t == "Button" {
+                    let align = ffi::GuiGetStyle(LABEL, TEXT_ALIGNMENT);
+                    ffi::GuiSetStyle(LABEL, TEXT_ALIGNMENT, ffi::GuiTextAlignment::TEXT_ALIGN_CENTER as i32);
+                    ffi::GuiLabel(b, text);
+                    ffi::GuiSetStyle(LABEL, TEXT_ALIGNMENT, align);
+                }
+                if hover && ffi::IsMouseButtonReleased(MOUSE_LEFT) {
+                    ctx.fire(e);
+                }
+            } else {
+                match t.as_str() {
+                    "Window" => {
+                        if !e.closable {
+                            ffi::GuiPanel(b, text);
+                        } else if ffi::GuiWindowBox(b, text) != 0 {
+                            e.visible = false;
+                            ctx.fire(e);
+                        }
+                    }
+                    "Panel" => {
+                        ffi::GuiPanel(b, text);
+                    }
+                    "GroupBox" => {
+                        ffi::GuiGroupBox(b, text);
+                    }
+                    "Line" => {
+                        ffi::GuiLine(b, text);
+                    }
+                    "Label" => {
+                        ffi::GuiLabel(b, text);
+                    }
+                    "StatusBar" => {
+                        ffi::GuiStatusBar(b, text);
+                    }
+                    "Button" => {
+                        if rounded_button(b, text) {
+                            ctx.fire(e);
+                        }
+                    }
+                    "LabelButton" => {
+                        if ffi::GuiLabelButton(b, text) != 0 {
+                            ctx.fire(e);
+                        }
+                    }
+                    "Toggle" => {
+                        ffi::GuiToggle(b, text, &mut bv);
+                    }
+                    "CheckBox" => {
+                        ffi::GuiCheckBox(b, text, &mut bv);
+                    }
+                    "ToggleGroup" | "ComboBox" => {
+                        let items = cstr(&e.items.join(";"));
+                        if t == "ComboBox" {
+                            ffi::GuiComboBox(b, items.as_ptr(), &mut iv);
+                        } else {
+                            let n = e.items.len().max(1) as f32;
+                            let pad = ffi::GuiGetStyle(TOGGLE, ffi::GuiToggleProperty::GROUP_PADDING as i32) as f32;
+                            let r = Rectangle { x: b.x, y: b.y, width: (b.width - pad * (n - 1.0)) / n, height: b.height };
+                            ffi::GuiToggleGroup(r, items.as_ptr(), &mut iv);
+                        }
+                    }
+                    "Dropdown" => ctx.late.push(ctx.path.clone()),
+                    "TextBox" => {
+                        if ffi::GuiTextBox(b, e.buffer.as_mut_ptr() as *mut c_char, e.buffer.len() as i32, e.edit) != 0 {
+                            e.edit = !e.edit;
+                            if !e.edit {
+                                e.text = e.buffer_text();
+                                ctx.fire(e);
+                            }
+                        }
+                    }
+                    "ValueBox" | "Spinner" => {
+                        let f = if t == "Spinner" { ffi::GuiSpinner } else { ffi::GuiValueBox };
+                        if f(b, text, &mut iv, e.min as i32, e.max as i32, e.edit) != 0 {
+                            e.edit = !e.edit;
+                        }
+                    }
+                    "Slider" | "SliderBar" | "ProgressBar" => {
+                        let right = e.show_value.then(|| cstr(&format!("{v:.0}")));
+                        let f = match t.as_str() {
+                            "Slider" => ffi::GuiSlider,
+                            "SliderBar" => ffi::GuiSliderBar,
+                            _ => ffi::GuiProgressBar,
+                        };
+                        f(b, text, opt_ptr(&right), &mut v, e.min, e.max);
+                    }
+                    _ => {}
+                }
+            }
+
+            let nv = match t.as_str() {
+                "Toggle" | "CheckBox" => {
+                    if bv {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                }
+                "ToggleGroup" | "ComboBox" | "ValueBox" | "Spinner" => iv as f32,
+                _ => v,
+            };
+            if nv != e.value {
+                e.value = nv;
+                ctx.fire(e);
+            }
+            if covered {
+                ffi::GuiUnlock();
+            }
+        }
+        for i in 0..e.children.len() {
+            ctx.path.push(i);
+            draw_element(&mut e.children[i], scale, ctx);
+            ctx.path.pop();
+        }
+    }
+    unsafe {
+        // `tooltip` is dropped here: never leave raygui pointing to it.
+        ffi::GuiSetTooltip(ptr::null());
+        ffi::GuiSetState(prev_state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_screen_without_window() {
+        let path = std::env::temp_dir().join("sigma_ui_test_screen.yml");
+        std::fs::write(
+            &path,
+            "Screen:\n  Size: [800, 600]\n  Scale: Fit\nElements:\n  - Type: Window\n    Title: Menu\n    Anchor: Center\n    Children:\n      - Type: Slider\n        Id: volume\n        Value: 40\n        Action: VolumeChanged\n      - Type: TextBox\n        Id: name\n        Text: abc\n        MaxLength: 4\n        Tint: \"#ff0000\"\n",
+        )
+        .unwrap();
+        let mut s = Screen::default();
+        s.load(path.to_str().unwrap()).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(s.scale_mode, 1);
+        assert_eq!(s.root.children[0].anchor, 4);
+        assert_eq!(s.value("volume"), 40.0);
+        s.set_value("volume", 0.5);
+        assert_eq!(s.value("volume"), 0.5);
+        s.set_text("name", "toolong");
+        let e = s.find("name").unwrap();
+        assert_eq!(e.buffer_text(), "tool");
+        assert_eq!((e.tint.r, e.tint.g, e.tint.a), (255, 0, 255));
+        s.on("VolumeChanged", |_| {}).on("Quit", |_| {});
+        assert_eq!(s.handlers.len(), 2);
+        assert!(!s.triggered("Quit"));
+    }
+}

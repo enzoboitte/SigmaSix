@@ -1,0 +1,17 @@
+[package]
+name = "sigmasix"
+edition.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "game"
+path = "src/main.rs"
+
+[dependencies]
+raylib = { workspace = true }
+rapier2d = { workspace = true }
+rand = "0.8"
+sigma_ecs = { path = "../sigma_ecs" }
+sigma_yaml = { path = "../sigma_yaml" }
+sigma_ui = { path = "../sigma_ui" }
+nbnetv2 = { path = "../nbnetv2" }

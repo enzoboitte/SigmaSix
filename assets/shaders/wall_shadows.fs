@@ -8,6 +8,7 @@
 out vec4 finalColor;
 
 uniform vec2  uResolution;              // taille de l'écran
+uniform float uPixelScale;   // framebuffer / écran (2.0 sur Retina)
 uniform vec2  uPlayerScreenPosition;    // position du joueur à l'écran
 uniform vec4  uWalls[MAX_WALLS];        // (centreX, centreY, demiLargeur, demiHauteur)
 uniform float uWallAngles[MAX_WALLS];   // rotation de chaque mur, en radians
@@ -46,7 +47,8 @@ bool segmentHitsBox(vec2 a, vec2 b, vec2 halfSize) {
 }
 
 void main() {
-    vec2 pixel = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y);
+    vec2 frag = gl_FragCoord.xy / max(uPixelScale, 1e-3);
+    vec2 pixel = vec2(frag.x, uResolution.y - frag.y);
 
     for (int i = 0; i < MAX_WALLS; ++i) {
         if (i >= uWallCount) break;

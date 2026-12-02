@@ -1,0 +1,13 @@
+[package]
+name = "sigma_yaml"
+version.workspace = true
+edition.workspace = true
+description = "SigmaSix custom YAML parser and SSYE (ChaCha20) encrypted asset format"
+
+[lib]
+name = "sigma_yaml"
+path = "src/lib.rs"
+
+# No dependencies: the cipher (RFC 8439 ChaCha20 with counter = 1, FNV-1a + splitmix64
+# key derivation/tag) is ported by hand to stay byte-compatible with libs/yaml/src/Cipher.cpp.
+[dependencies]

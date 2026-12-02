@@ -1,0 +1,12 @@
+[package]
+name = "yml_crypt"
+version.workspace = true
+edition.workspace = true
+description = "Encrypt / decrypt / pack SigmaSix YAML assets (port of tools/yml_crypt)"
+
+[[bin]]
+name = "yml_crypt"
+path = "src/main.rs"
+
+[dependencies]
+sigma_yaml = { path = "../sigma_yaml" }

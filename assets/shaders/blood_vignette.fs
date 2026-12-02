@@ -4,7 +4,8 @@
 // Centre transparent. À dessiner en plein écran (DrawRectangle 0,0,w,h WHITE) dans BeginShaderMode, en coordonnées écran.
 out vec4 finalColor;
 
-uniform vec2  uResolution;   // taille du framebuffer en pixels (GetRenderWidth/Height)
+uniform vec2  uResolution;   // taille de l'écran (GetScreenWidth/Height)
+uniform float uPixelScale;   // framebuffer / écran (2.0 sur Retina)
 uniform float uIntensity;    // 0 = aucun sang, 1 = maximum
 uniform float uTime;         // GetTime() : pulsation légère ; 0 = statique
 uniform float uSeed;         // change la disposition des taches/coulures (ex. GetRandomValue à chaque blessure)
@@ -89,7 +90,7 @@ void main() {
     float intensity = clamp(uIntensity, 0.0, 1.0);
     if (intensity <= 0.0) discard;
 
-    vec2 pix = gl_FragCoord.xy;
+    vec2 pix = gl_FragCoord.xy / max(uPixelScale, 1e-3);
     float minSide = min(uResolution.x, uResolution.y);
     vec2 q = pix / minSide;
     // Aucune tache n'apparaît/disparaît avec le temps : il anime seulement les contours, les gouttes et un battement.

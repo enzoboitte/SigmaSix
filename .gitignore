@@ -25,3 +25,6 @@ compile_commands.json
 *.a
 *.dylib
 *.so
+
+# Rust
+/target
