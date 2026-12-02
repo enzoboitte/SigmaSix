@@ -59,7 +59,7 @@ Ancien format toujours lu : une clé racine par élément (`Window:`, ou `MonNom
 
 | Clé | Rôle |
 |---|---|
-| `Type` | `Window Panel GroupBox Container Line Label Button LabelButton Toggle ToggleGroup CheckBox ComboBox Dropdown TextBox ValueBox Spinner Slider SliderBar ProgressBar StatusBar Image` |
+| `Type` | `Window Panel GroupBox Container Line Label Button LabelButton Toggle ToggleGroup CheckBox ComboBox Dropdown TextBox ValueBox Spinner Slider SliderBar ProgressBar StatusBar Image Tilemap` |
 | `Position`, `Size` | relatifs au parent ; `Size` absent = taille auto |
 | `Anchor` | `TopLeft Top TopRight Left Center Right BottomLeft Bottom BottomRight` (point d'ancrage dans le parent et pivot de l'élément) |
 | `Text` / `Title`, `Items` | textes ; `Items` pour ToggleGroup, ComboBox, Dropdown |
@@ -68,6 +68,7 @@ Ancien format toujours lu : une clé racine par élément (`Window:`, ou `MonNom
 | `Id` | accès par `find()`, `value()`, `text()`, `set_value()`, `set_text()`, `set_visible()` |
 | `Style` | style nommé (hérité par les enfants d'un conteneur) |
 | `Image`, `Tint` | texture relative au `.yml` (Image, ou Button skinné) |
+| `TileSize`, `Tiles` | Tilemap = **layer plein écran** (ignore `Anchor`, `Position`, `Size`) : `Image` = tileset découpé en tuiles de `TileSize` px, `Tiles` = une ligne par rangée d'indices de tuiles (ordre de lecture du tileset), `.` = case vide. Les cases gardent leur taille (× échelle de l'UI) depuis le coin haut-gauche : un écran plus grand en montre plus, un plus petit les rogne. À placer en premier dans `Elements` pour être derrière l'interface |
 | `Tooltip`, `Visible`, `Enabled`, `Closable` | divers |
 
 ## Thème et styles
@@ -101,7 +102,8 @@ Theme:
 | `BorderWidth`, `Radius` | épaisseur et arrondi des bordures (px) |
 | `TextSize`, `TextPadding`, `TextSpacing`, `Align` | texte (`Align` : Left/Center/Right) |
 | `BackgroundColor`, `LineColor` | fond des panneaux/fenêtres, lignes et GroupBox (global) |
-| `Font`, `File` | police `.ttf`/`.otf`, style raygui `.rgs` (thème uniquement) |
+| `Font` | police `.ttf`/`.otf` relative au `.yml` : dans `Theme: Default` (toute l'UI) ou dans un style nommé (éléments qui l'utilisent, enfants compris) |
+| `File` | style raygui `.rgs` (thème uniquement) |
 
 Différence avec l'ancienne version C++ : le raygui fourni par `raylib-sys` n'a pas de hook d'arrondi, `Radius` est donc émulé uniquement pour les `Button`.
 

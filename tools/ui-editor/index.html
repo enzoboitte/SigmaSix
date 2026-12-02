@@ -24,6 +24,7 @@
       <button data-cmd="delete" title="Supprimer — Suppr">✕ Supprimer</button>
     </nav>
     <input type="file" id="open" hidden>
+    <input type="file" id="fontFile" accept=".ttf,.otf" hidden>
   </header>
 
   <main class="layout">
@@ -34,6 +35,7 @@
           <nav class="tabs small" data-group="add">
             <button data-tab="elements" class="on">Éléments</button>
             <button data-tab="images">Images</button>
+            <button data-tab="tiles" title="Mode tuiles : layers de tuiles plein écran">Tuiles</button>
           </nav>
         </div>
         <div class="target">dans <strong id="target"></strong> <button data-cmd="toRoot" class="small" title="Ajouter directement sur l'écran, sans fenêtre">Écran</button></div>
@@ -43,12 +45,16 @@
         </div>
         <div class="tab" data-group="add" id="tab-images">
           <div class="asset-bar">
-            <label class="btn" title="Choisis le dossier assets/ du projet">Choisir le dossier assets…<input type="file" id="assetDir" webkitdirectory multiple hidden></label>
+            <label class="btn" title="Choisis le dossier assets/ du projet (images et polices .ttf/.otf)">Choisir le dossier assets…<input type="file" id="assetDir" webkitdirectory multiple hidden></label>
             <label class="inline" title="Dossier du .yml dans assets/ (les chemins d'image sont relatifs au .yml)">.yml dans <input id="ymlDir" type="text" value="ui/" size="5"></label>
           </div>
           <input id="assetFilter" type="search" placeholder="Filtrer les images…" class="full">
           <div id="assets" class="assets"><p class="hint">Choisis le dossier assets, puis clique ou glisse une image sur l'écran.</p></div>
           <datalist id="assetList"></datalist>
+        </div>
+        <div class="tab" data-group="add" id="tab-tiles">
+          <button data-cmd="addTilemap" class="primary full" title="Layer de tuiles : couvre tout l'écran, derrière l'interface">+ Nouveau layer</button>
+          <div id="tilePanel"></div>
         </div>
       </section>
       <section class="block layers">
@@ -60,7 +66,12 @@
     <section class="center">
       <div class="stage-wrap" id="stageWrap"><div id="stage" class="stage"></div></div>
       <footer class="stagebar">
-        <label class="inline">Grille <input id="grid" type="number" min="1" value="10"></label>
+        <label class="inline" title="Pas de la grille de scène, en pixels">Grille <input id="grid" type="number" min="1" value="10" list="gridSizes"></label>
+        <datalist id="gridSizes"><option value="4"><option value="8"><option value="10"><option value="16"><option value="20"><option value="32"><option value="64"></datalist>
+        <label class="inline" title="Afficher le quadrillage par-dessus la scène"><input id="gridShow" type="checkbox" checked> Quadrillage</label>
+        <input id="gridColor" type="color" value="#ffffff" title="Couleur du quadrillage">
+        <input id="gridAlpha" type="range" min="0.02" max="0.6" step="0.02" value="0.1" title="Opacité du quadrillage">
+        <label class="inline" title="Aimanter positions et tailles à la grille (Maj+flèches : déplacer d'un pas)"><input id="gridSnap" type="checkbox" checked> Aimanter</label>
         <span class="spacer"></span>
         <button data-cmd="zoomOut" title="Zoom arrière">−</button>
         <input id="zoom" type="range" min="0.25" max="2" step="0.05" value="1">

@@ -42,8 +42,14 @@ Window:
   let state, sel = null, fileName = 'interface.yml', styleSel = '', themeSel = 'Default';
   let fileHandle = null, savedText = null;   // fichier ouvert (File System Access) et contenu enregistré
   const history = [];
+  let tileTool = 'paint', tileBrush = 0;   // outil de tuiles : paint | erase | fill ; indice de tuile du pinceau
+  const TOOL_KEYS = { b: 'paint', e: 'erase', g: 'fill' };
+  const tilesets = {};         // URL -> Image (chargée une fois, re-rendu à l'arrivée)
   const rects = new Map();     // chemin JSON -> rectangle à l'écran (référence), '[]' = écran
   const assetUrls = {};        // chemin relatif au .yml -> URL locale (dossier assets choisi)
+  const fontUrls = {};         // chemin .ttf/.otf relatif au .yml -> URL locale
+  const fontFaces = {};        // URL -> nom de famille CSS (FontFace chargée une fois)
+  const tileMode = () => $('tab-tiles').classList.contains('on');
   const key = p => JSON.stringify(p);
   const imgSrc = path => assetUrls[path] || `../../assets/${$('ymlDir').value}${path}`;
   const findPath = (el, list = state.roots, base = []) => {
@@ -62,7 +68,14 @@ Window:
   const elAt = path => path && listAt(path)[path.at(-1)];
   const snapshot = () => { history.push(JSON.stringify({ state, sel })); if (history.length > 100) history.shift(); };
   const grid = () => Math.max(1, +$('grid').value || 1);
-  const snap = v => Math.round(v / grid()) * grid();
+  const snap = v => $('gridSnap').checked ? Math.round(v / grid()) * grid() : Math.round(v);
+  const GRID_STORE = STORE + '-grid', GRID_INPUTS = { grid: 'value', gridShow: 'checked', gridColor: 'value', gridAlpha: 'value', gridSnap: 'checked' };
+  const saveGrid = () => { try { localStorage.setItem(GRID_STORE, JSON.stringify(Object.fromEntries(Object.entries(GRID_INPUTS).map(([id, p]) => [id, $(id)[p]])))); } catch {} };
+  try { Object.entries(JSON.parse(localStorage.getItem(GRID_STORE)) || {}).forEach(([id, v]) => GRID_INPUTS[id] && ($(id)[GRID_INPUTS[id]] = v)); } catch {}
+  const gridColor = () => {
+    const c = $('gridColor').value, a = +$('gridAlpha').value;
+    return `rgba(${parseInt(c.slice(1, 3), 16)}, ${parseInt(c.slice(3, 5), 16)}, ${parseInt(c.slice(5, 7), 16)}, ${a})`;
+  };
   let statusTimer;
   const status = (msg, err) => {
     $('status').textContent = msg; $('status').className = 'status show' + (err ? ' err' : '');
@@ -105,16 +118,17 @@ Window:
       if (!p.length || (elAt(p).Children && y > 0.25 && y < 0.75)) return 'in';
       return y < 0.5 ? 'before' : 'after';
     };
-    const valid = () => dragPath && key(p.slice(0, dragPath.length)) !== key(dragPath); // ni sur lui-même ni dans ses enfants
+    const valid = e => dragPath && key(p.slice(0, dragPath.length)) !== key(dragPath) // ni sur lui-même ni dans ses enfants
+      && (elAt(dragPath).Type !== 'Tilemap' || (zone(e) === 'in' ? !p.length : p.length === 1));   // un layer reste à la racine
     li.ondragover = e => {
-      if (!valid()) return;
+      if (!valid(e)) return;
       e.preventDefault();
       li.dataset.drop = zone(e);
     };
     li.ondragleave = () => delete li.dataset.drop;
     li.ondrop = e => {
       delete li.dataset.drop;
-      if (!valid()) return;
+      if (!valid(e)) return;
       e.preventDefault();
       const z = zone(e), from = dragPath;
       dragPath = null;
@@ -128,8 +142,8 @@ Window:
 
   function renderStage() {
     const [W, H] = state.screen.Size, z = +$('zoom').value, stage = $('stage');
-    stage.style.cssText = `width:${W}px;height:${H}px;transform:scale(${z});margin-right:${W * (z - 1)}px;margin-bottom:${H * (z - 1)}px;background-size:${grid()}px ${grid()}px`;
-    stage.classList.toggle('grid', grid() >= 5);
+    stage.style.cssText = `width:${W}px;height:${H}px;transform:scale(${z});margin-right:${W * (z - 1)}px;margin-bottom:${H * (z - 1)}px`;
+    stage.classList.toggle('tiles', tileMode());
     const nodes = [];
     rects.clear();
     rects.set('[]', { x: 0, y: 0, w: W, h: H });
@@ -142,6 +156,9 @@ Window:
       if (el.Children) draw(el.Children, r, p, Model.CONTAINERS.includes(el.Type) ? { ...inherited, ...own } : inherited);
     });
     draw(state.roots, { x: 0, y: 0, w: W, h: H }, [], {});
+    // Quadrillage par-dessus la scène (masqué s'il serait plus dense que 4 px à l'écran).
+    if ($('gridShow').checked && grid() * z >= 4)
+      nodes.push(h('div', { className: 'grid-overlay', style: `--grid-color:${gridColor()};background-size:${grid()}px ${grid()}px` }));
     stage.replaceChildren(...nodes);
   }
 
@@ -159,6 +176,7 @@ Window:
     if (st.Radius !== undefined) css += `--rad:${st.Radius}px;`;
     if (st.TextPadding !== undefined) css += `--pad:${st.TextPadding}px;`;
     if (st.TextSpacing !== undefined) css += `letter-spacing:${st.TextSpacing}px;`;
+    if (st.Font) css += `font-family:"${fontFamily(st.Font)}", var(--ui-font, monospace);`;
     if (st.Align) css += `justify-content:${{ Left: 'flex-start', Center: 'center', Right: 'flex-end' }[st.Align]};`;
     div.style.cssText = css;
     div.dataset.path = key(path);
@@ -180,6 +198,8 @@ Window:
       if (text) div.append(h('span', { className: 'side l' }, text));
     } else if (t === 'Image') {
       if (!el.Image) div.append('image'), div.classList.add('missing');
+    } else if (t === 'Tilemap') {
+      drawTilemap(el, r, div, key(path) === key(sel));
     } else if (t !== 'Line' && t !== 'Container') {
       div.append(text);
     }
@@ -192,14 +212,158 @@ Window:
       div.prepend(img);
       if (t === 'Button') div.style.background = 'none', div.style.border = 'none';
     }
-    div.onpointerdown = e => { e.stopPropagation(); select(path); startDrag(e, el, 'Position', r); };
+    div.onpointerdown = e => {
+      e.stopPropagation();
+      if (t === 'Tilemap') return tileMode() && key(path) === key(sel) && paintTiles(e, el, path);
+      select(path); startDrag(e, el, 'Position', r);
+    };
     if (JSON.stringify(path) === JSON.stringify(sel)) {
       div.classList.add('sel');
+      if (t === 'Tilemap') return div;   // layer plein écran : ni déplacement ni poignée
       const handle = h('div', { className: 'handle' });
       handle.onpointerdown = e => { e.stopPropagation(); startDrag(e, el, 'Size', r); };
       div.append(handle);
     }
     return div;
+  }
+
+  // --- Polices ---
+  // Famille CSS d'un .ttf (chemin relatif au .yml) ; re-rendu quand la police est chargée.
+  function fontFamily(path) {
+    const src = fontUrls[path] || `../../assets/${$('ymlDir').value}${path}`;
+    if (!fontFaces[src]) {
+      const name = fontFaces[src] = `sigma-font-${Object.keys(fontFaces).length}`;
+      new FontFace(name, `url("${src}")`).load().then(f => { document.fonts.add(f); renderStage(); }, () => {});
+    }
+    return fontFaces[src];
+  }
+
+  // Champ « Police » : .ttf du dossier assets, ou import d'un .ttf (qui doit s'y trouver).
+  let fontTarget = null;
+  function fontField(obj, inherited, done) {
+    const opts = [...new Set([...Object.keys(fontUrls), ...(obj.Font ? [obj.Font] : [])])].sort();
+    const select = h('select', { onfocus: snapshot, onchange: e => { e.target.value ? (obj.Font = e.target.value) : delete obj.Font; done(); } },
+      h('option', { value: '' }, inherited ? `hérité (${inherited.split('/').pop()})` : 'raygui par défaut'),
+      ...opts.map(f => h('option', { value: f, selected: f === obj.Font, title: f }, f.split('/').pop())));
+    const imp = h('button', { type: 'button', className: 'small', title: 'Choisir un .ttf/.otf qui se trouve dans le dossier assets', onclick: () => { fontTarget = { obj, done }; $('fontFile').click(); } }, 'Importer…');
+    return h('div', { className: 'font-row' }, select, imp);
+  }
+  $('fontFile').onchange = e => {
+    const file = e.target.files[0], target = fontTarget;
+    e.target.value = ''; fontTarget = null;
+    if (!file || !target) return;
+    if (!assetFiles.length && !fontFiles.length)
+      return status('Choisis d’abord le dossier assets (onglet Images) : la police doit se trouver dedans.', true);
+    const match = fontFiles.find(f => f.name === file.name && f.size === file.size);
+    if (!match) return status(`${file.name} n’est pas dans le dossier assets choisi : copie-le dans assets/ puis recharge le dossier.`, true);
+    snapshot();
+    target.obj.Font = relToYml(match.webkitRelativePath.split('/').slice(1).join('/'));
+    target.done();
+    status(`Police ${target.obj.Font} appliquée.`);
+  };
+
+  // --- Tilemap : layers plein écran ---
+  function tileset(el) {
+    if (!el.Image) return null;
+    const src = imgSrc(el.Image);
+    return tilesets[src] ||= Object.assign(new Image(), { src, onload: () => { renderStage(); if (elAt(sel) === el) renderProps(); } });
+  }
+  const perRow = (img, tw) => img?.naturalWidth ? Math.floor(img.naturalWidth / tw) : 0;
+  const tileDims = el => (el.TileSize || [16, 16]).map(v => Math.max(1, +v || 1));
+  // Cases visibles pour un écran de r.w × r.h (le jeu affiche plus ou moins de cases selon la fenêtre).
+  const visibleCells = (el, r) => { const [tw, th] = tileDims(el); return [Math.ceil(r.w / tw), Math.ceil(r.h / th)]; };
+  const layers = () => state.roots.map((el, i) => [el, [i]]).filter(([el]) => el.Type === 'Tilemap');
+
+  function drawTilemap(el, r, div, selected) {
+    const [cols, rows] = visibleCells(el, r), [tw, th] = tileDims(el);
+    Model.fitTiles(el, [cols, rows]);
+    const img = tileset(el), per = perRow(img, tw);
+    const cv = h('canvas', { width: r.w, height: r.h }), ctx = cv.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const i = el.Tiles[y][x];
+      if (i < 0) continue;
+      if (per) ctx.drawImage(img, (i % per) * tw, Math.floor(i / per) * th, tw, th, x * tw, y * th, tw, th);
+      else { ctx.fillStyle = '#ff40ff66'; ctx.fillRect(x * tw, y * th, tw, th); } // tileset absent : case marquée
+    }
+    div.append(cv);
+    if (selected && tileMode()) div.append(h('div', { className: 'cells', style: `background-size:${tw}px ${th}px` }));
+  }
+
+  // Peint (clic gauche), efface (clic droit ou gomme), remplit, ou pipette (Alt+clic) les cases sous le pointeur.
+  function paintTiles(e, el, path) {
+    e.preventDefault();
+    const r = rects.get(key(path)), [tw, th] = tileDims(el), [cols, rows] = visibleCells(el, r);
+    const cellAt = ev => {
+      const z = +$('zoom').value, box = $('stage').getBoundingClientRect();
+      return [Math.floor(((ev.clientX - box.left) / z - r.x) / tw), Math.floor(((ev.clientY - box.top) / z - r.y) / th)];
+    };
+    const [x0, y0] = cellAt(e);
+    if (e.altKey) {
+      const v = el.Tiles[y0]?.[x0];
+      if (v >= 0) { tileBrush = v; if (tileTool === 'erase') tileTool = 'paint'; renderStage(); renderProps(); }
+      return;
+    }
+    const v = tileTool === 'erase' || e.button === 2 ? -1 : tileBrush;
+    const inside = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows;
+    snapshot();
+    let changed = false;
+    const apply = ([x, y]) => {
+      if (!inside(x, y) || el.Tiles[y][x] === v) return false;
+      if (tileTool !== 'fill' || e.button === 2) { el.Tiles[y][x] = v; return true; }
+      const from = el.Tiles[y][x], todo = [[x, y]];   // remplissage des cases voisines identiques (zone visible)
+      while (todo.length) {
+        const [cx, cy] = todo.pop();
+        if (!inside(cx, cy) || el.Tiles[cy][cx] !== from) continue;
+        el.Tiles[cy][cx] = v;
+        todo.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+      }
+      return true;
+    };
+    changed = apply([x0, y0]);
+    if (changed) renderStage();
+    const move = ev => { if ((tileTool !== 'fill' || e.button === 2) && apply(cellAt(ev))) { changed = true; renderStage(); } };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+      if (changed) { refresh(); renderProps(); } else history.pop();
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  }
+
+  function setTool(tool) { tileTool = tool; showTab('tiles', 'add'); renderProps(); }
+
+  function layerList() {
+    const items = layers().map(([el, p], n) => h('li', { className: key(p) === key(sel) ? 'sel' : '', onclick: () => select(p) },
+      h('button', { type: 'button', className: 'eye', title: 'Afficher / masquer', onclick: e => { e.stopPropagation(); snapshot(); el.Visible === false ? delete el.Visible : (el.Visible = false); refresh(); renderProps(); } }, el.Visible === false ? '◌' : '●'),
+      h('span', {}, el.Id || `Layer ${n + 1}`), h('small', {}, el.Image ? el.Image.split('/').pop() : 'sans tileset')));
+    return [h('h4', {}, 'Layers (du fond vers l’avant)'),
+      items.length ? h('ul', { className: 'layer-list' }, ...items) : h('p', { className: 'hint' }, 'Aucun layer. Un layer de tuiles couvre toujours tout l’écran, derrière l’interface.')];
+  }
+
+  function tilePanel(el) {
+    const [tw, th] = tileDims(el), img = tileset(el), per = perRow(img, tw), r = rects.get(key(sel)) || { w: 0, h: 0 }, [cols, rows] = visibleCells(el, r);
+    const tools = h('div', { className: 'tile-tools' }, ...[['paint', '✎ Pinceau', 'B'], ['erase', '⌫ Gomme', 'E'], ['fill', '▧ Remplir', 'G']]
+      .map(([id, label, k]) => h('button', { type: 'button', className: tileTool === id ? 'on' : '', title: `${label} (${k})`, onclick: () => setTool(id) }, label)));
+    let picker;
+    if (!el.Image) picker = h('p', { className: 'hint' }, 'Choisis un tileset : propriété Tileset, ou clique une image dans l’onglet Images.');
+    else if (!per) picker = h('p', { className: 'hint' }, `Tileset « ${el.Image} » introuvable ou plus petit qu’une tuile.`);
+    else {
+      const nw = img.naturalWidth, nh = img.naturalHeight, trows = Math.floor(nh / th), k = Math.min(4, 200 / nw);
+      const pick = h('div', { className: 'pick', style: `left:${(tileBrush % per) * tw * k}px;top:${Math.floor(tileBrush / per) * th * k}px;width:${tw * k}px;height:${th * k}px` });
+      const sheet = h('div', { className: 'tileset', title: 'Clic : choisir la tuile du pinceau', style: `width:${nw * k}px;height:${nh * k}px;background-size:${tw * k}px ${th * k}px` },
+        h('img', { src: img.src, draggable: false, style: `width:${nw * k}px` }), pick);
+      sheet.onclick = e => {
+        const b = sheet.getBoundingClientRect(), x = Math.floor((e.clientX - b.left) / (tw * k)), y = Math.floor((e.clientY - b.top) / (th * k));
+        if (x < per && y < trows) { tileBrush = y * per + x; if (tileTool === 'erase') tileTool = 'paint'; renderStage(); renderProps(); }
+      };
+      picker = h('div', { className: 'tileset-wrap' }, sheet);
+    }
+    const count = el.Tiles.flat().filter(i => i >= 0).length;
+    return [h('h4', {}, `${el.Id || 'Layer'} — ${cols}×${rows} cases à l’écran, ${count} posée(s)`), tools, picker,
+      h('p', { className: 'hint' }, `Tuile ${tileBrush}. Clic gauche : outil · clic droit : effacer · Alt+clic : pipette.`),
+      h('div', { className: 'tile-actions' },
+        h('button', { type: 'button', className: 'small', onclick: () => { snapshot(); el.Tiles.forEach(r => r.fill(-1)); refresh(); renderProps(); } }, 'Tout effacer'),
+        h('button', { type: 'button', className: 'small', title: 'Pas de la grille de scène = taille d’une tuile', onclick: () => { $('grid').value = tw; saveGrid(); renderStage(); } }, 'Grille de scène = tuile'))];
   }
 
   function startDrag(e, el, key, r) {
@@ -227,6 +391,7 @@ Window:
   function select(path) {
     if (JSON.stringify(path) === JSON.stringify(sel)) return;
     sel = path; renderTree(); renderStage(); renderProps(); renderTarget();
+    if (elAt(sel)?.Type === 'Tilemap' && !tileMode()) showTab('tiles', 'add');
   }
 
   // --- Formulaires ---
@@ -261,7 +426,8 @@ Window:
     }
     input.addEventListener('focusin', snapshot, { once: true });
     const LABELS = { Anchor: 'Ancre', Position: 'Position', Size: 'Taille', Title: 'Titre', Text: 'Texte', Items: 'Choix', Tint: 'Teinte',
-      Value: 'Valeur', Checked: 'Coché', ShowValue: 'Afficher valeur', MaxLength: 'Longueur max', Visible: 'Visible', Enabled: 'Actif', Closable: 'Fermable' };
+      Value: 'Valeur', Checked: 'Coché', ShowValue: 'Afficher valeur', MaxLength: 'Longueur max', Visible: 'Visible', Enabled: 'Actif', Closable: 'Fermable',
+      TileSize: 'Taille tuile', Image: obj.Type === 'Tilemap' ? 'Tileset' : 'Image' };
     return [h('label', { title: key }, LABELS[key] || key), input];
   }
 
@@ -281,7 +447,7 @@ Window:
 
   const PROP_GROUPS = [
     ['Disposition', ['Anchor', 'Position', 'Size']],
-    ['Contenu', ['Title', 'Text', 'Items', 'Image', 'Tint', 'Value', 'Min', 'Max', 'Checked', 'ShowValue', 'MaxLength']],
+    ['Contenu', ['Title', 'Text', 'Items', 'Image', 'Tint', 'TileSize', 'Value', 'Min', 'Max', 'Checked', 'ShowValue', 'MaxLength']],
     ['Apparence', ['Style']],
     ['Code & comportement', ['Id', 'Action', 'Tooltip', 'Visible', 'Enabled', 'Closable']],
   ];
@@ -289,20 +455,26 @@ Window:
   function renderProps() {
     const el = elAt(sel);
     $('screenProps').hidden = !!el;
+    renderTiles();
     if (!el) return $('props').replaceChildren();
     const tk = Model.themeKey(el.Type), fields = Model.fields(el.Type);
     $('props').replaceChildren(
-      h('div', { className: 'type-head' }, h('strong', {}, el.Type),
+      h('div', { className: 'type-head' }, h('strong', {}, el.Type), el.Type === 'Tilemap' ? h('span', { className: 'hint' }, 'layer plein écran') :
         h('button', { type: 'button', className: 'small', title: 'Modifier le design de tous les ' + tk, onclick: () => { themeSel = tk; renderTheme(); showTab('theme'); } }, `Thème ${tk} →`)),
       ...PROP_GROUPS.flatMap(([title, keys]) => {
         const rows = fields.filter(([k]) => keys.includes(k)).flatMap(([k, kind]) => field(el, k, kind, refresh));
-        if (title === 'Disposition') rows.unshift(...parentField(el));
+        if (title === 'Disposition' && rows.length) rows.unshift(...parentField(el));
         return rows.length ? [h('h4', {}, title), h('div', { className: 'props' }, ...rows)] : [];
       }));
   }
 
+  function renderTiles() {
+    const el = elAt(sel);
+    $('tilePanel').replaceChildren(...layerList(), ...(el?.Type === 'Tilemap' ? tilePanel(el) : []));
+  }
+
   // Formulaire de design (thème ou style nommé). inherit : valeurs effectives sans surcharge, affichées en grisé.
-  function designForm(obj, inherit, withFiles, changed) {
+  function designForm(obj, inherit, withFiles, changed, withFont = withFiles) {
     const done = () => { renderStage(); renderYaml(); changed(); };
     const reset = k => h('button', { type: 'button', className: 'clr', title: 'Revenir à la valeur héritée', onclick: () => { snapshot(); delete obj[k]; done(); } }, '×');
     const num = k => h('div', { className: 'cell' + (k in obj ? ' set' : '') },
@@ -320,7 +492,7 @@ Window:
     const row = (label, ...cells) => [h('label', {}, label), h('div', { className: 'row' }, ...cells)];
     const align = h('select', { onfocus: snapshot, onchange: e => { e.target.value ? (obj.Align = e.target.value) : delete obj.Align; done(); } },
       ...['', 'Left', 'Center', 'Right'].map(o => h('option', { value: o, selected: o === (obj.Align || '') }, o || `hérité (${inherit.Align || '—'})`)));
-    const text = k => h('input', { type: 'text', value: obj[k] || '', placeholder: 'fonts/terminal.ttf', onfocus: snapshot, onchange: e => { e.target.value ? (obj[k] = e.target.value) : delete obj[k]; done(); } });
+    const text = k => h('input', { type: 'text', value: obj[k] || '', placeholder: 'style.rgs', onfocus: snapshot, onchange: e => { e.target.value ? (obj[k] = e.target.value) : delete obj[k]; done(); } });
 
     const STATES = [['', 'Normal'], ['Focused', 'Survol'], ['Pressed', 'Pressé'], ['Disabled', 'Désactivé']];
     const matrix = h('div', { className: 'matrix' }, h('span'), ...STATES.map(([, l]) => h('span', { className: 'head' }, l)),
@@ -330,7 +502,7 @@ Window:
       h('h4', {}, 'Couleurs'), matrix,
       h('h4', {}, 'Forme'), h('div', { className: 'props' }, ...row('Bordure (px)', num('BorderWidth')), ...row('Arrondi (px)', num('Radius'))),
       h('h4', {}, 'Texte'), h('div', { className: 'props' }, ...row('Taille', num('TextSize')), ...row('Alignement', align),
-        ...row('Marge', num('TextPadding')), ...row('Espacement', num('TextSpacing')), ...(withFiles ? row('Police', text('Font')) : [])),
+        ...row('Marge', num('TextPadding')), ...row('Espacement', num('TextSpacing')), ...(withFont ? row('Police', fontField(obj, inherit.Font, done)) : [])),
       h('h4', {}, 'Fenêtres & lignes'), h('div', { className: 'props' }, ...row('Fond panneau', color('BackgroundColor')), ...row('Lignes', color('LineColor'))),
       ...(withFiles ? [h('h4', {}, 'Fichier raygui'), h('div', { className: 'props' }, ...row('Style .rgs', text('File')))] : []),
     ];
@@ -341,18 +513,19 @@ Window:
       className: (k === themeSel ? 'on' : '') + (Object.keys(state.theme[k] || {}).length ? ' set' : ''),
       onclick: () => { themeSel = k; renderTheme(); } }, k)));
     const inherit = themeSel === 'Default' ? Model.RAYGUI : { ...Model.RAYGUI, ...state.theme.Default };
-    $('themeProps').replaceChildren(...designForm(state.theme[themeSel] ??= {}, inherit, themeSel === 'Default', renderTheme));
+    $('themeProps').replaceChildren(...designForm(state.theme[themeSel] ??= {}, inherit, themeSel === 'Default', () => { renderTheme(); renderStyles(); }));
   }
 
   function renderStyles() {
     $('styleList').replaceChildren(...Object.keys(state.styles).map(n => h('option', { value: n, selected: n === styleSel }, n)));
     const st = state.styles[styleSel];
-    $('styleProps').replaceChildren(...(st ? designForm(st, { ...Model.RAYGUI, ...state.theme.Default }, false, renderStyles) : [h('p', { className: 'empty' }, 'Aucun style. Clique sur + pour en créer un.')]));
+    $('styleProps').replaceChildren(...(st ? designForm(st, { ...Model.RAYGUI, ...state.theme.Default }, false, renderStyles, true) : [h('p', { className: 'empty' }, 'Aucun style. Clique sur + pour en créer un.')]));
   }
 
   function showTab(name, group = 'right') {
     document.querySelectorAll(`.tabs[data-group=${group}] button`).forEach(b => b.classList.toggle('on', b.dataset.tab === name));
     document.querySelectorAll(`.tab[data-group=${group}]`).forEach(t => t.classList.toggle('on', t.id === `tab-${name}`));
+    if (group === 'add') { document.querySelector('.block.add').classList.toggle('tiles-mode', name === 'tiles'); renderStage(); }
   }
 
   function renderYaml() {
@@ -366,6 +539,7 @@ Window:
   // --- Commandes ---
   // Ajoute un élément dans le conteneur `parent` (chemin, [] = écran) ; `at` = point en coordonnées écran.
   function add(type, parent = targetPath(), at = null, props = {}) {
+    if (type === 'Tilemap') return addLayer();
     snapshot();
     const el = Object.assign(Model.create(type), props), list = parent.length ? elAt(parent).Children : state.roots;
     if (at) {
@@ -376,6 +550,18 @@ Window:
     list.push(el);
     sel = [...parent, list.length - 1];
     refresh(); renderProps(); showTab('props');
+  }
+
+  // Layer de tuiles : à la racine, après les layers existants (donc derrière l'interface).
+  function addLayer() {
+    snapshot();
+    const n = layers().length, at = n ? layers()[n - 1][1][0] + 1 : 0, el = Model.create('Tilemap');
+    const prev = layers()[n - 1]?.[0];
+    if (prev) Object.assign(el, { Image: prev.Image, TileSize: [...prev.TileSize] });   // même tileset par défaut
+    el.Id = `Layer${n + 1}`;
+    state.roots.splice(at, 0, el);
+    sel = [at];
+    refresh(); renderProps(); showTab('tiles', 'add');
   }
 
   // Déplace la sélection dans un autre conteneur en gardant sa position à l'écran.
@@ -415,6 +601,7 @@ Window:
       card.onclick = () => {
         const cur = elAt(sel);
         if (cur && cur.Type === 'Image') { snapshot(); Object.assign(cur, { Image: p }, size()); refresh(); renderProps(); }
+        else if (cur && cur.Type === 'Tilemap') { snapshot(); cur.Image = p; refresh(); renderProps(); showTab('tiles', 'add'); }
         else add('Image', targetPath(), null, { Image: p, ...size() });
       };
       card.ondragstart = e => e.dataTransfer.setData('text/x-asset', JSON.stringify({ Image: p, ...size() }));
@@ -422,20 +609,23 @@ Window:
     }));
   }
 
-  let assetFiles = [];
+  let assetFiles = [], fontFiles = [];
   function indexAssets() {
-    Object.values(assetUrls).forEach(URL.revokeObjectURL);
-    for (const k in assetUrls) delete assetUrls[k];
-    for (const f of assetFiles) {
-      const path = f.webkitRelativePath.split('/').slice(1).join('/'); // sans le dossier choisi lui-même
-      assetUrls[relToYml(path)] = URL.createObjectURL(f);
+    for (const urls of [assetUrls, fontUrls]) {
+      Object.values(urls).forEach(URL.revokeObjectURL);
+      for (const k in urls) delete urls[k];
     }
-    renderAssets(); renderStage();
+    const rel = f => relToYml(f.webkitRelativePath.split('/').slice(1).join('/')); // sans le dossier choisi lui-même
+    for (const f of assetFiles) assetUrls[rel(f)] = URL.createObjectURL(f);
+    for (const f of fontFiles) fontUrls[rel(f)] = URL.createObjectURL(f);
+    renderAssets(); renderStage(); renderTheme(); renderStyles();
   }
   $('assetDir').onchange = e => {
-    assetFiles = [...e.target.files].filter(f => /\.(png|jpe?g|gif|bmp|webp)$/i.test(f.name));
+    const files = [...e.target.files];
+    assetFiles = files.filter(f => /\.(png|jpe?g|gif|bmp|webp)$/i.test(f.name));
+    fontFiles = files.filter(f => /\.(ttf|otf)$/i.test(f.name));
     indexAssets();
-    status(`${assetFiles.length} image(s) chargée(s).`);
+    status(`${assetFiles.length} image(s) et ${fontFiles.length} police(s) chargée(s).`);
   };
   $('ymlDir').addEventListener('change', indexAssets);
   $('assetFilter').oninput = renderAssets;
@@ -480,7 +670,7 @@ Window:
       const el = elAt(sel); if (!el) return;
       snapshot();
       const copy = structuredClone(el), list = listAt(sel);
-      copy.Position = [(copy.Position?.[0] || 0) + grid(), (copy.Position?.[1] || 0) + grid()];
+      if (copy.Type !== 'Tilemap') copy.Position = [(copy.Position?.[0] || 0) + grid(), (copy.Position?.[1] || 0) + grid()];
       if (copy.Id) copy.Id += '_copy';
       list.splice(sel.at(-1) + 1, 0, copy);
       sel = [...sel.slice(0, -1), sel.at(-1) + 1];
@@ -492,6 +682,7 @@ Window:
       snapshot(); state.styles[name] = { TextSize: 10 }; styleSel = name; renderStyles(); renderProps(); renderYaml();
     },
     delStyle: () => { if (!styleSel) return; snapshot(); delete state.styles[styleSel]; styleSel = Object.keys(state.styles)[0] || ''; renderStyles(); renderProps(); refresh(); },
+    addTilemap: () => add('Tilemap'),
     applyYaml: () => { try { snapshot(); load(Model.importYaml($('yaml').value)); status('YAML appliqué.'); } catch (e) { history.pop(); status(e.message, true); } },
   };
 
@@ -566,7 +757,9 @@ Window:
   document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); commands[b.dataset.cmd](); }));
   $('stageWrap').onpointerdown = () => select(null);
   $('styleList').onchange = e => { styleSel = e.target.value; renderStyles(); };
-  ['grid', 'ymlDir'].forEach(id => $(id).addEventListener('input', renderStage));
+  $('ymlDir').addEventListener('input', renderStage);
+  Object.keys(GRID_INPUTS).forEach(id => $(id).addEventListener('input', () => { saveGrid(); renderStage(); }));
+  $('stageWrap').oncontextmenu = e => e.preventDefault();
   $('zoom').addEventListener('input', () => setZoom(+$('zoom').value));
   ['sw', 'sh'].forEach((id, i) => $(id).addEventListener('change', e => { snapshot(); state.screen.Size[i] = Math.max(1, +e.target.value || 1); renderStage(); renderYaml(); }));
   $('scale').onchange = e => { snapshot(); state.screen.Scale = e.target.value; renderYaml(); };
@@ -594,7 +787,8 @@ Window:
     if (ctrl && e.key === 'z') commands.undo();
     else if (ctrl && e.key === 'd') commands.duplicate();
     else if (e.key === 'Delete' || e.key === 'Backspace') commands.delete();
-    else if (el && e.key.startsWith('Arrow')) {
+    else if (el?.Type === 'Tilemap' && !ctrl && !e.altKey && TOOL_KEYS[k]) setTool(TOOL_KEYS[k]);
+    else if (el && el.Type !== 'Tilemap' && e.key.startsWith('Arrow')) {
       const step = e.shiftKey ? grid() : 1, p = [...(el.Position || [0, 0])];
       p[0] += { ArrowLeft: -step, ArrowRight: step }[e.key] || 0;
       p[1] += { ArrowUp: -step, ArrowDown: step }[e.key] || 0;

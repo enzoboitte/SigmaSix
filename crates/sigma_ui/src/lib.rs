@@ -90,6 +90,12 @@ pub struct Element {
     pub show_value: bool,
     pub edit: bool,
     pub tint: Color,
+    /// Tilemap: size of one tile in the tileset (`Image`), in pixels.
+    pub tile_size: Vector2,
+    /// Tilemap: number of columns and rows stored in `tiles` (deduced from "Tiles:").
+    pub grid: (usize, usize),
+    /// Tilemap: tileset index of each cell, row-major; -1 = empty.
+    pub tiles: Vec<i32>,
     /// NUL-terminated edit buffer (TextBox only).
     pub buffer: Vec<u8>,
     pub bounds: Rectangle,
@@ -118,6 +124,9 @@ impl Default for Element {
             closable: true,
             show_value: false,
             edit: false,
+            tile_size: Vector2 { x: 16.0, y: 16.0 },
+            grid: (0, 0),
+            tiles: Vec::new(),
             tint: WHITE,
             buffer: Vec::new(),
             bounds: Rectangle { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
@@ -153,6 +162,7 @@ struct Globals {
     style_radius: f32,
     text_size: i32,
     font: Option<ffi::Font>,
+    fonts: HashMap<String, ffi::Font>, // police des styles nommés, par chemin
     radius: f32,
 }
 
@@ -167,6 +177,7 @@ thread_local! {
         style_radius: -1.0,
         text_size: 10,
         font: None,
+        fonts: HashMap::new(),
         radius: 0.0,
     });
 }
@@ -292,12 +303,38 @@ fn parse_style(n: &Node) -> Style {
     s
 }
 
-fn read_styles(styles: &Node) {
+// `dir` prefixes `Font` paths (relative to the .yml that declares the style).
+fn read_styles(styles: &Node, dir: &str) {
     if !styles.is_map() {
         return;
     }
-    let parsed: Vec<(String, Style)> = styles.keys().iter().zip(styles.items()).map(|(k, v)| (k.clone(), parse_style(v))).collect();
+    let parsed: Vec<(String, Style)> = styles
+        .keys()
+        .iter()
+        .zip(styles.items())
+        .map(|(k, v)| {
+            let mut s = parse_style(v);
+            if !s.font.is_empty() {
+                s.font = format!("{dir}{}", s.font);
+            }
+            (k.clone(), s)
+        })
+        .collect();
     G.with(|g| g.borrow_mut().styles.extend(parsed));
+}
+
+// Font of a named style, loaded once (rasterised at twice the text size for sharp scaling).
+fn style_font(path: &str, size: i32) -> Option<ffi::Font> {
+    if let Some(f) = G.with(|g| g.borrow().fonts.get(path).copied()) {
+        return (f.texture.id != 0).then_some(f);
+    }
+    let c = cstr(path);
+    let f = unsafe { ffi::LoadFontEx(c.as_ptr(), size.max(16) * 2, ptr::null_mut(), 0) };
+    if f.texture.id == 0 {
+        warn(&format!("UI: police introuvable '{path}'"));
+    }
+    G.with(|g| g.borrow_mut().fonts.insert(path.to_string(), f));
+    (f.texture.id != 0).then_some(f)
 }
 
 /// Applies a style for the duration of a draw (children included), then restores raygui's state.
@@ -306,6 +343,7 @@ struct StyleScope {
     style_radius: f32,
     radius: f32,
     saved: Vec<(i32, i32, i32)>,
+    font: Option<ffi::Font>, // police à restaurer
 }
 
 impl StyleScope {
@@ -314,7 +352,7 @@ impl StyleScope {
             let g = g.borrow();
             (g.styles.get(&e.style).cloned(), (g.text_size, g.style_radius, g.radius))
         });
-        let mut scope = Self { text_size: prev.0, style_radius: prev.1, radius: prev.2, saved: Vec::new() };
+        let mut scope = Self { text_size: prev.0, style_radius: prev.1, radius: prev.2, saved: Vec::new(), font: None };
         let c = control(&e.r#type).max(0);
         let text_size = G.with(|g| {
             let mut g = g.borrow_mut();
@@ -340,6 +378,12 @@ impl StyleScope {
         if let Some(s) = &style {
             for &(p, v) in &s.props {
                 scope.set(if p >= MAX_PROPS_BASE { DEFAULT } else { c }, p, v);
+            }
+            if let Some(f) = (!s.font.is_empty()).then(|| style_font(&s.font, text_size)).flatten() {
+                unsafe {
+                    scope.font = Some(ffi::GuiGetFont());
+                    ffi::GuiSetFont(f);
+                }
             }
         }
         scope
@@ -370,12 +414,15 @@ impl Drop for StyleScope {
         for &(c, p, v) in self.saved.iter().rev() {
             unsafe { ffi::GuiSetStyle(c, p, v) };
         }
+        if let Some(f) = self.font {
+            unsafe { ffi::GuiSetFont(f) };
+        }
     }
 }
 
 // Elements that capture the mouse and hide what is below; texts, images and decorative frames let it through.
 fn blocks_mouse(e: &Element) -> bool {
-    !matches!(e.r#type.as_str(), "Container" | "GroupBox" | "Line" | "Label" | "Image" | "StatusBar" | "ProgressBar")
+    !matches!(e.r#type.as_str(), "Container" | "GroupBox" | "Line" | "Label" | "Image" | "Tilemap" | "StatusBar" | "ProgressBar")
 }
 
 // Last element drawn under the mouse = topmost one (Dropdowns are drawn last, hence the 2nd pass).
@@ -461,7 +508,7 @@ pub fn load_styles(path: &str) -> Result<(), String> {
         apply_theme(doc.get("Theme"), &dir_of(path));
     }
     if doc.has("Styles") || !doc.has("Theme") {
-        read_styles(if doc.has("Styles") { doc.get("Styles") } else { &doc });
+        read_styles(if doc.has("Styles") { doc.get("Styles") } else { &doc }, &dir_of(path));
     }
     Ok(())
 }
@@ -549,7 +596,7 @@ impl Screen {
         }
         for (key, node) in doc.keys().iter().zip(doc.items()) {
             match key.as_str() {
-                "Styles" => read_styles(node),
+                "Styles" => read_styles(node, &self.dir),
                 "Theme" => apply_theme(node, &self.dir),
                 "Screen" => {
                     self.reference = vec2(node.get("Size"), Vector2 { x: 0.0, y: 0.0 });
@@ -602,6 +649,10 @@ impl Screen {
             e.buffer = vec![0; n.get("MaxLength").as_int_or(64).max(0) as usize + 1];
             let t = e.text.clone();
             e.set_buffer(&t);
+        }
+        if e.r#type == "Tilemap" {
+            e.tile_size = vec2(n.get("TileSize"), Vector2 { x: 16.0, y: 16.0 });
+            (e.tiles, e.grid) = parse_tiles(&n.get("Tiles").as_strings());
         }
         e.image = n.get("Image").as_string();
         if !e.image.is_empty() && !self.textures.contains_key(&e.image) {
@@ -754,15 +805,26 @@ impl Screen {
 }
 
 fn layout(e: &mut Element, parent: Rectangle, scale: f32, offset: Vector2, textures: &HashMap<String, Texture2D>) {
+    // A Tilemap is a layer: it always covers its whole parent (the screen), whatever its size.
+    if e.r#type == "Tilemap" {
+        let r = parent;
+        e.bounds = Rectangle { x: offset.x + r.x * scale, y: offset.y + r.y * scale, width: r.width * scale, height: r.height * scale };
+        return;
+    }
     let mut size = e.size;
     if size.x <= 0.0 || size.y <= 0.0 {
-        let style_ts = G.with(|g| g.borrow().styles.get(&e.style).map_or(0, |s| s.text_size));
+        let (style_ts, style_font_path) =
+            G.with(|g| g.borrow().styles.get(&e.style).map_or((0, String::new()), |s| (s.text_size, s.font.clone())));
         let text_size = unsafe { ffi::GuiGetStyle(DEFAULT, TEXT_SIZE) }.max(style_ts);
         size = match e.r#type.as_str() {
             "Container" | "Window" | "Panel" => Vector2 { x: parent.width, y: parent.height },
             "Label" => {
                 let t = cstr(&e.text);
-                Vector2 { x: unsafe { ffi::MeasureText(t.as_ptr(), text_size) } as f32 + 8.0, y: text_size as f32 + 8.0 }
+                let font = (!style_font_path.is_empty()).then(|| style_font(&style_font_path, text_size)).flatten();
+                let font = font.unwrap_or_else(|| unsafe { ffi::GuiGetFont() });
+                let spacing = unsafe { ffi::GuiGetStyle(DEFAULT, ffi::GuiDefaultProperty::TEXT_SPACING as i32) } as f32;
+                let w = unsafe { ffi::MeasureTextEx(font, t.as_ptr(), text_size as f32, spacing) }.x;
+                Vector2 { x: w + 8.0, y: text_size as f32 + 8.0 }
             }
             "CheckBox" => Vector2 { x: 20.0, y: 20.0 },
             "Image" if textures.contains_key(&e.image) => {
@@ -819,6 +881,43 @@ unsafe fn rounded_button(b: Rectangle, text: *const c_char) -> bool {
     clicked
 }
 
+// "Tiles:" rows of space-separated tileset indices, "." (or any non-number) = empty cell.
+// Returns the cells row-major and (columns, rows); short rows are padded with empty cells.
+fn parse_tiles(rows: &[String]) -> (Vec<i32>, (usize, usize)) {
+    let rows: Vec<Vec<i32>> = rows
+        .iter()
+        .map(|r| r.split_whitespace().map(|c| c.parse::<i32>().ok().filter(|&i| i >= 0).unwrap_or(-1)).collect())
+        .collect();
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let tiles = rows.iter().flat_map(|r| (0..cols).map(move |x| r.get(x).copied().unwrap_or(-1))).collect();
+    (tiles, (cols, rows.len()))
+}
+
+// Cells keep their tile size (× UI scale) from the layer's top-left corner: a bigger screen shows
+// more cells, a smaller one crops them.
+unsafe fn draw_tilemap(e: &Element, tx: &Texture2D, scale: f32) {
+    let (cols, rows) = e.grid;
+    let (tw, th) = (e.tile_size.x, e.tile_size.y);
+    let per_row = (tx.width as f32 / tw).floor() as i32;
+    if cols == 0 || rows == 0 || tw <= 0.0 || th <= 0.0 || per_row <= 0 {
+        return;
+    }
+    let b = e.bounds;
+    let (cw, ch) = (tw * scale, th * scale);
+    let (vis_c, vis_r) = (((b.width / cw).ceil() as usize).min(cols), ((b.height / ch).ceil() as usize).min(rows));
+    for y in 0..vis_r {
+        for x in 0..vis_c {
+            let tile = e.tiles[y * cols + x];
+            if tile < 0 {
+                continue;
+            }
+            let src = Rectangle { x: (tile % per_row) as f32 * tw, y: (tile / per_row) as f32 * th, width: tw, height: th };
+            let dst = Rectangle { x: b.x + x as f32 * cw, y: b.y + y as f32 * ch, width: cw, height: ch };
+            ffi::DrawTexturePro(*tx, src, dst, Vector2 { x: 0.0, y: 0.0 }, 0.0, e.tint);
+        }
+    }
+}
+
 fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx) {
     if !e.visible {
         return;
@@ -847,7 +946,11 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx) {
             let mut iv = v as i32;
             let mut bv = v != 0.0;
 
-            if let Some(tx) = ctx.textures.get(&e.image) {
+            if t == "Tilemap" {
+                if let Some(tx) = ctx.textures.get(&e.image) {
+                    draw_tilemap(e, tx, scale);
+                }
+            } else if let Some(tx) = ctx.textures.get(&e.image) {
                 let hover = t == "Button"
                     && ffi::GuiGetState() != STATE_DISABLED
                     && !ffi::GuiIsLocked()
@@ -1008,5 +1111,34 @@ mod tests {
         s.on("VolumeChanged", |_| {}).on("Quit", |_| {});
         assert_eq!(s.handlers.len(), 2);
         assert!(!s.triggered("Quit"));
+    }
+
+    #[test]
+    fn loads_tilemap() {
+        let path = std::env::temp_dir().join("sigma_ui_test_tilemap.yml");
+        std::fs::write(
+            &path,
+            "Elements:\n  - Type: Tilemap\n    TileSize: [8, 8]\n    Tiles:\n      - 0 1 .\n      - . 12\n",
+        )
+        .unwrap();
+        let mut s = Screen::default();
+        s.load(path.to_str().unwrap()).unwrap();
+        std::fs::remove_file(&path).ok();
+        let e = &s.root.children[0];
+        assert_eq!(e.grid, (3, 2));
+        assert_eq!(e.tile_size.x, 8.0);
+        assert_eq!(e.tiles, vec![0, 1, -1, -1, 12, -1]);
+    }
+    #[test]
+    fn style_font_is_relative_to_yml() {
+        let dir = std::env::temp_dir().join("sigma_ui_test_font");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("menu.yml");
+        std::fs::write(&path, "Styles:\n  Title: {TextSize: 20, Font: \"../fonts/pixel.ttf\"}\n").unwrap();
+        let mut s = Screen::default();
+        s.load(path.to_str().unwrap()).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        let font = G.with(|g| g.borrow().styles["Title"].font.clone());
+        assert_eq!(font, format!("{}/../fonts/pixel.ttf", dir.to_str().unwrap()));
     }
 }

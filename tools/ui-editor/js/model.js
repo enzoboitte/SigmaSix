@@ -29,6 +29,7 @@ const Model = (() => {
     StatusBar: { Size: [300, 24], Text: 'Statut' },
     Line: { Size: [200, 12] },
     Image: { Size: [64, 64], Image: '' },
+    Tilemap: { Image: '', TileSize: [16, 16] },
   };
 
   const PALETTE = {
@@ -59,15 +60,17 @@ const Model = (() => {
     ['TextSize', 'number'], ['Radius', 'number'], ['BorderWidth', 'number'], ['TextPadding', 'number'], ['TextSpacing', 'number'],
     ['Align', 'select', ['', 'Left', 'Center', 'Right']],
     ...STATES.flatMap(st => ['Border', 'Base', 'Text'].map(p => [`${p}Color${st}`, 'color'])),
-    ['BackgroundColor', 'color'], ['LineColor', 'color'],
+    ['BackgroundColor', 'color'], ['LineColor', 'color'], ['Font', 'text'],
   ];
-  const THEME_FIELDS = [...STYLE_FIELDS, ['Font', 'text'], ['File', 'text']];
+  const THEME_FIELDS = [...STYLE_FIELDS, ['File', 'text']];
 
   // Propriétés éditables par type : [clé, type de champ]
   function fields(type) {
+    // Tilemap = layer plein écran : ni ancre, ni position, ni taille.
+    if (type === 'Tilemap') return [['Id', 'text'], ['Image', 'image'], ['Tint', 'color'], ['TileSize', 'vec2'], ['Visible', 'bool']];
     const f = [['Id', 'text'], ['Anchor', 'anchor'], ['Position', 'vec2'], ['Size', 'vec2']];
     if (type === 'Window') f.push(['Title', 'text'], ['Closable', 'bool']);
-    else if (type !== 'Image' && type !== 'Container') f.push(['Text', 'text']);
+    else if (!['Image', 'Container', 'Tilemap'].includes(type)) f.push(['Text', 'text']);
     if (LISTS.includes(type)) f.push(['Items', 'list'], ['Value', 'number']);
     if (type === 'Toggle' || type === 'CheckBox') f.push(['Checked', 'bool']);
     if (NUMBERS.includes(type)) f.push(['Value', 'number'], ['Min', 'number'], ['Max', 'number']);
@@ -79,7 +82,25 @@ const Model = (() => {
     return f;
   }
 
-  const create = type => ({ Type: type, Position: [0, 0], ...structuredClone(TYPES[type]), ...(CONTAINERS.includes(type) ? { Children: [] } : {}) });
+  const create = type => {
+    if (type === 'Tilemap') return fitTiles({ Type: type, ...structuredClone(TYPES[type]) });
+    return { Type: type, Position: [0, 0], ...structuredClone(TYPES[type]), ...(CONTAINERS.includes(type) ? { Children: [] } : {}) };
+  };
+
+  // Tilemap : Tiles = lignes de chaînes "0 1 . 3" dans le YAML, tableau [lignes][colonnes] d'indices (-1 = vide) en mémoire.
+  const parseTiles = rows => (Array.isArray(rows) ? rows : []).map(r => String(r ?? '').trim().split(/\s+/).filter(Boolean).map(c => /^\d+$/.test(c) ? +c : -1));
+  // Export : cases vides de fin de ligne et lignes vides finales retirées (le jeu les complète).
+  function dumpTiles(tiles) {
+    const rows = tiles.map(r => { const n = r.findLastIndex(i => i >= 0) + 1; return r.slice(0, n).map(i => i >= 0 ? i : '.').join(' '); });
+    while (rows.length && !rows.at(-1)) rows.pop();
+    return rows.length ? rows.map(r => r || '.') : undefined;
+  }
+  // Agrandit Tiles à au moins cols × rows (jamais réduit : rétrécir l'écran ne perd pas de tuiles).
+  function fitTiles(el, [cols, rows] = [0, 0]) {
+    const t = el.Tiles || [], c = Math.min(1024, Math.max(cols, ...t.map(r => r.length), 1)), r = Math.min(1024, Math.max(rows, t.length, 1));
+    el.Tiles = Array.from({ length: r }, (_, y) => Array.from({ length: c }, (_, x) => t[y]?.[x] ?? -1));
+    return el;
+  }
 
   const num = v => (v === null || v === undefined || v === '' || isNaN(+v)) ? v : +v;
   const vec = v => Array.isArray(v) ? v.slice(0, 2).map(x => +x || 0) : undefined;
@@ -89,12 +110,14 @@ const Model = (() => {
     for (const [k, v] of Object.entries(node)) {
       if (k === 'Type') continue;
       if (k === 'Children') el.Children = (v || []).map(c => fromNode(c || {}, ''));
-      else if (k === 'Position' || k === 'Size') el[k] = vec(v);
+      else if (k === 'Position' || k === 'Size' || k === 'TileSize' || k === 'Grid') el[k] = vec(v);
+      else if (k === 'Tiles') el.Tiles = parseTiles(v);
       else if (['Value', 'Min', 'Max', 'MaxLength'].includes(k)) el[k] = num(v);
       else if (['Closable', 'Checked', 'ShowValue', 'Visible', 'Enabled'].includes(k)) el[k] = /^(true|yes|on|1)$/i.test(String(v));
       else el[k] = v;
     }
     if (CONTAINERS.includes(el.Type) && !el.Children) el.Children = [];
+    if (el.Type === 'Tilemap') { ['Grid', 'Position', 'Size', 'Anchor'].forEach(k => delete el[k]); fitTiles(el); }
     return el;
   }
 
@@ -106,6 +129,7 @@ const Model = (() => {
       if ((k === 'Visible' || k === 'Enabled' || k === 'Closable') && v === true) continue;
       if ((k === 'Checked' || k === 'ShowValue') && v === false) continue;
       if (k === 'Anchor' && v === 'TopLeft') continue;
+      if (k === 'Tiles') { const rows = dumpTiles(v); if (rows) node.Tiles = rows; continue; }
       node[k] = v;
     }
     if (Children && Children.length) node.Children = Children.map(c => toNode(c));
@@ -148,6 +172,7 @@ const Model = (() => {
 
   // Taille par défaut et position, reproduisant Screen::layout() de SigmaUi.
   function layout(el, parent, styles) {
+    if (el.Type === 'Tilemap') return { ...parent };   // layer : toujours tout le parent (l'écran)
     let [w, h] = el.Size || [0, 0];
     if (w <= 0 || h <= 0) {
       const ts = Math.max(10, styles[el.Style]?.TextSize || 0);
@@ -162,5 +187,5 @@ const Model = (() => {
     return { x: parent.x + parent.w * ax - w * ax + px, y: parent.y + parent.h * ay - h * ay + py, w, h };
   }
 
-  return { ANCHORS, CONTAINERS, SLIDERS, LISTS, TYPES, PALETTE, RAYGUI, THEME_KEYS, STYLE_FIELDS, THEME_FIELDS, themeKey, fields, create, importYaml, exportYaml, layout };
+  return { ANCHORS, CONTAINERS, SLIDERS, LISTS, TYPES, PALETTE, RAYGUI, THEME_KEYS, STYLE_FIELDS, THEME_FIELDS, themeKey, fields, create, importYaml, exportYaml, layout, fitTiles };
 })();
