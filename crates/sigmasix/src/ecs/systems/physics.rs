@@ -14,20 +14,21 @@ const DEG2RAD: f32 = std::f32::consts::PI / 180.0;
 
 /// Collects rapier collision events during a step (replaces the Box2D contact listener).
 #[derive(Default)]
-struct EventCollector {
+struct EventCollector
+{
     events: Mutex<Vec<CollisionEvent>>,
 }
 
-impl EventHandler for EventCollector {
+impl EventHandler for EventCollector
+{
     fn handle_collision_event(
         &self,
         _bodies: &RigidBodySet,
         _colliders: &ColliderSet,
         event: CollisionEvent,
         _contact_pair: Option<&ContactPair>,
-    ) {
-        self.events.lock().unwrap().push(event);
-    }
+    )
+    { self.events.lock().unwrap().push(event); }
 
     fn handle_contact_force_event(
         &self,
@@ -36,35 +37,39 @@ impl EventHandler for EventCollector {
         _colliders: &ColliderSet,
         _contact_pair: &ContactPair,
         _total_force_magnitude: Real,
-    ) {
+    )
+    {
     }
 }
 
 /// Rigid body simulation (rapier2d port of the Box2D `PhysicsSystem`).
-pub struct PhysicsSystem {
-    collisions: Rc<RefCell<CollisionSystem>>,
-    gravity: Vector<Real>,
+pub struct PhysicsSystem
+{
+    collisions:             Rc<RefCell<CollisionSystem>>,
+    gravity:                Vector<Real>,
     integration_parameters: IntegrationParameters,
-    pipeline: PhysicsPipeline,
-    islands: IslandManager,
-    broad_phase: DefaultBroadPhase,
-    narrow_phase: NarrowPhase,
-    bodies: RigidBodySet,
-    colliders: ColliderSet,
-    impulse_joints: ImpulseJointSet,
-    multibody_joints: MultibodyJointSet,
-    ccd_solver: CCDSolver,
-    events: EventCollector,
-    entity_bodies: HashMap<Entity, RigidBodyHandle>,
+    pipeline:               PhysicsPipeline,
+    islands:                IslandManager,
+    broad_phase:            DefaultBroadPhase,
+    narrow_phase:           NarrowPhase,
+    bodies:                 RigidBodySet,
+    colliders:              ColliderSet,
+    impulse_joints:         ImpulseJointSet,
+    multibody_joints:       MultibodyJointSet,
+    ccd_solver:             CCDSolver,
+    events:                 EventCollector,
+    entity_bodies:          HashMap<Entity, RigidBodyHandle>,
     /// Collider -> entity, kept until the step after removal so end-of-contact
     /// events of destroyed bodies can still be reported (like Box2D's EndContact).
-    collider_entities: HashMap<ColliderHandle, Entity>,
+    collider_entities:      HashMap<ColliderHandle, Entity>,
 }
 
-impl PhysicsSystem {
+impl PhysicsSystem
+{
     pub const PIXELS_PER_METER: f32 = 100.0;
 
-    pub fn new(collisions: Rc<RefCell<CollisionSystem>>) -> Self {
+    pub fn new(collisions: Rc<RefCell<CollisionSystem>>) -> Self
+    {
         Self {
             collisions,
             gravity: vector![0.0, 9.8],
@@ -84,15 +89,18 @@ impl PhysicsSystem {
         }
     }
 
-    fn remove_stale_bodies(&mut self, reg: &mut Registry) {
+    fn remove_stale_bodies(&mut self, reg: &mut Registry)
+    {
         let stale: Vec<Entity> = self
             .entity_bodies
             .keys()
             .copied()
             .filter(|&e| !reg.has::<ColliderComp>(e) || !reg.has::<Transform2D>(e))
             .collect();
-        for e in stale {
-            if let Some(handle) = self.entity_bodies.remove(&e) {
+        for e in stale
+        {
+            if let Some(handle) = self.entity_bodies.remove(&e)
+            {
                 self.bodies.remove(
                     handle,
                     &mut self.islands,
@@ -105,20 +113,27 @@ impl PhysicsSystem {
         }
     }
 
-    fn create_missing_bodies(&mut self, reg: &mut Registry) {
+    fn create_missing_bodies(&mut self, reg: &mut Registry)
+    {
         let ppm = Self::PIXELS_PER_METER;
-        for e in reg.entities_with::<ColliderComp>() {
-            if !reg.has::<Transform2D>(e) || self.entity_bodies.contains_key(&e) {
-                continue;
-            }
+        for e in reg.entities_with::<ColliderComp>()
+        {
+            if !reg.has::<Transform2D>(e) || self.entity_bodies.contains_key(&e)
+            { continue; }
             let collider = *reg.get::<ColliderComp>(e);
             let transform = *reg.get::<Transform2D>(e);
             let has_rigidbody = reg.has::<Rigidbody>(e);
-            let rb = if has_rigidbody { *reg.get::<Rigidbody>(e) } else { Rigidbody::default() };
+            let rb = if has_rigidbody
+            { *reg.get::<Rigidbody>(e) }
+            else
+            { Rigidbody::default() };
 
             // Kinematic rigidbodies are static in the original game.
             let dynamic = has_rigidbody && !rb.is_kinematic;
-            let builder = if dynamic { RigidBodyBuilder::dynamic() } else { RigidBodyBuilder::fixed() };
+            let builder = if dynamic
+            { RigidBodyBuilder::dynamic() }
+            else
+            { RigidBodyBuilder::fixed() };
             let body = builder
                 .translation(vector![transform.x / ppm, transform.y / ppm])
                 .rotation(transform.angle * DEG2RAD)
@@ -134,38 +149,47 @@ impl PhysicsSystem {
                 .sensor(collider.is_trigger)
                 .active_events(ActiveEvents::COLLISION_EVENTS)
                 .user_data(e as u128);
-            if dynamic && half_w > 0.0 && half_h > 0.0 {
-                shape = shape.density(rb.mass / (4.0 * half_w * half_h));
-            }
+            if dynamic && half_w > 0.0 && half_h > 0.0
+            { shape = shape.density(rb.mass / (4.0 * half_w * half_h)); }
             let collider_handle =
-                self.colliders.insert_with_parent(shape.build(), body_handle, &mut self.bodies);
+                self.colliders
+                    .insert_with_parent(shape.build(), body_handle, &mut self.bodies);
 
             self.entity_bodies.insert(e, body_handle);
             self.collider_entities.insert(collider_handle, e);
-            reg.add(e, PreviousTransform2D { x: transform.x, y: transform.y });
+            reg.add(
+                e,
+                PreviousTransform2D {
+                    x: transform.x,
+                    y: transform.y,
+                },
+            );
         }
     }
 
-    fn sync_bodies_from_components(&mut self, reg: &mut Registry) {
+    fn sync_bodies_from_components(&mut self, reg: &mut Registry)
+    {
         let ppm = Self::PIXELS_PER_METER;
-        for (&e, &handle) in &self.entity_bodies {
-            let Some(body) = self.bodies.get_mut(handle) else { continue };
+        for (&e, &handle) in &self.entity_bodies
+        {
+            let Some(body) = self.bodies.get_mut(handle)
+            else
+            { continue; };
 
-            if reg.has::<Transform2D>(e) {
+            if reg.has::<Transform2D>(e)
+            {
                 let t = *reg.get::<Transform2D>(e);
                 reg.add(e, PreviousTransform2D { x: t.x, y: t.y });
 
                 let angle = t.angle * DEG2RAD;
                 let current = body.rotation().angle();
                 let diff = (current - angle).sin().atan2((current - angle).cos());
-                if diff.abs() > 1e-5 {
-                    body.set_rotation(Rotation::new(angle), true);
-                }
+                if diff.abs() > 1e-5
+                { body.set_rotation(Rotation::new(angle), true); }
             }
 
-            if !reg.has::<Rigidbody>(e) || !body.is_dynamic() {
-                continue;
-            }
+            if !reg.has::<Rigidbody>(e) || !body.is_dynamic()
+            { continue; }
             let rb = *reg.get::<Rigidbody>(e);
             body.set_linvel(vector![rb.vx / ppm, rb.vy / ppm], true);
             body.set_gravity_scale(rb.gravity_scale, true);
@@ -173,19 +197,23 @@ impl PhysicsSystem {
         }
     }
 
-    fn write_back(&mut self, reg: &mut Registry) {
+    fn write_back(&mut self, reg: &mut Registry)
+    {
         let ppm = Self::PIXELS_PER_METER;
-        for (&e, &handle) in &self.entity_bodies {
-            let Some(body) = self.bodies.get(handle) else { continue };
-            if !reg.has::<Transform2D>(e) {
-                continue;
-            }
+        for (&e, &handle) in &self.entity_bodies
+        {
+            let Some(body) = self.bodies.get(handle)
+            else
+            { continue; };
+            if !reg.has::<Transform2D>(e)
+            { continue; }
             let position = body.translation();
             let transform = reg.get::<Transform2D>(e);
             transform.x = position.x * ppm;
             transform.y = position.y * ppm;
 
-            if body.is_dynamic() && reg.has::<Rigidbody>(e) {
+            if body.is_dynamic() && reg.has::<Rigidbody>(e)
+            {
                 let velocity = body.linvel();
                 let rb = reg.get::<Rigidbody>(e);
                 rb.vx = velocity.x * ppm;
@@ -194,26 +222,30 @@ impl PhysicsSystem {
         }
     }
 
-    fn dispatch_collision_events(&mut self) {
+    fn dispatch_collision_events(&mut self)
+    {
         let events = std::mem::take(&mut *self.events.events.lock().unwrap());
         let mut collisions = self.collisions.borrow_mut();
-        for event in &events {
+        for event in &events
+        {
             let (h1, h2) = (event.collider1(), event.collider2());
-            if self.colliders.contains(h1) && self.colliders.contains(h2) {
-                collisions.feed(event, &self.colliders, &self.bodies);
-            } else if let (Some(&a), Some(&b)) =
-                (self.collider_entities.get(&h1), self.collider_entities.get(&h2))
-            {
-                collisions.record(a, b, event.started());
-            }
+            if self.colliders.contains(h1) && self.colliders.contains(h2)
+            { collisions.feed(event, &self.colliders, &self.bodies); }
+            else if let (Some(&a), Some(&b)) = (
+                self.collider_entities.get(&h1),
+                self.collider_entities.get(&h2),
+            )
+            { collisions.record(a, b, event.started()); }
         }
         let colliders = &self.colliders;
         self.collider_entities.retain(|h, _| colliders.contains(*h));
     }
 }
 
-impl System for PhysicsSystem {
-    fn fixed_update(&mut self, reg: &mut Registry, dt: f32) {
+impl System for PhysicsSystem
+{
+    fn fixed_update(&mut self, reg: &mut Registry, dt: f32)
+    {
         self.remove_stale_bodies(reg);
         self.create_missing_bodies(reg);
         self.sync_bodies_from_components(reg);

@@ -1,0 +1,5 @@
+tab_spaces = 4
+hard_tabs = false
+brace_style = "AlwaysNextLine"
+control_brace_style = "AlwaysNextLine"
+struct_field_align_threshold = 20

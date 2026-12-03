@@ -2,40 +2,53 @@ use raylib::ffi::{self, Rectangle, Texture2D, Vector2};
 use sigma_ecs::{Entity, Registry};
 
 use crate::components::{ShaderComponent, ShaderUniform, Sprite, Transform2D, WHITE};
-use crate::render::shader_manager::ShaderManager;
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
+use crate::render::shader_manager::ShaderManager;
 
 /// Draws `Sprite`s sorted by z (stable order via entity id).
 #[derive(Default)]
-pub struct RenderSystem {
+pub struct RenderSystem
+{
     shaders: ShaderManager,
-    white: Option<Texture2D>,
+    white:   Option<Texture2D>,
 }
 
-impl System for RenderSystem {
-    fn draw(&mut self, r: &mut Registry) {
+impl System for RenderSystem
+{
+    fn draw(&mut self, r: &mut Registry)
+    {
         let mut order: Vec<(Entity, i32)> = Vec::new();
-        for e in r.entities_with::<Sprite>() {
-            if let Some(t) = r.try_get_untracked::<Transform2D>(e) {
-                order.push((e, t.z));
-            }
+        for e in r.entities_with::<Sprite>()
+        {
+            if let Some(t) = r.try_get_untracked::<Transform2D>(e)
+            { order.push((e, t.z)); }
         }
         order.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
 
-        for (e, _) in order {
+        for (e, _) in order
+        {
             let s = *r.get_untracked::<Sprite>(e);
             let mut t = *r.get_untracked::<Transform2D>(e);
             let pos = render_position(r, e);
             t.x = pos.x;
             t.y = pos.y;
-            if let Some(sc) = r.try_get_untracked::<ShaderComponent>(e) {
-                self.draw_with_shader(sc, &t, &s);
-            } else {
+            if let Some(sc) = r.try_get_untracked::<ShaderComponent>(e)
+            { self.draw_with_shader(sc, &t, &s); }
+            else
+            {
                 unsafe {
                     ffi::DrawRectanglePro(
-                        Rectangle { x: t.x, y: t.y, width: s.w, height: s.h },
-                        Vector2 { x: s.w / 2.0, y: s.h / 2.0 },
+                        Rectangle {
+                            x:      t.x,
+                            y:      t.y,
+                            width:  s.w,
+                            height: s.h,
+                        },
+                        Vector2 {
+                            x: s.w / 2.0,
+                            y: s.h / 2.0,
+                        },
                         t.angle,
                         s.color,
                     );
@@ -45,9 +58,11 @@ impl System for RenderSystem {
     }
 }
 
-impl RenderSystem {
+impl RenderSystem
+{
     /// Quad enlarged by `thickness` px; the outline shader colors the border.
-    fn draw_with_shader(&mut self, sc: &ShaderComponent, t: &Transform2D, s: &Sprite) {
+    fn draw_with_shader(&mut self, sc: &ShaderComponent, t: &Transform2D, s: &Sprite)
+    {
         let white = *self.white.get_or_insert_with(|| unsafe {
             let img = ffi::GenImageColor(1, 1, WHITE);
             let tex = ffi::LoadTextureFromImage(img);
@@ -58,7 +73,8 @@ impl RenderSystem {
         let fs = format!("assets/shaders/{}.fs", sc.name);
         let sh = *self.shaders.load(&sc.name, None, Some(&fs));
         let is_outline = sc.name == "outline";
-        let thickness = match sc.uniforms.get("thickness") {
+        let thickness = match sc.uniforms.get("thickness")
+        {
             Some(ShaderUniform::Float(v)) => *v,
             _ => 3.0,
         };
@@ -66,18 +82,20 @@ impl RenderSystem {
         let extra = if is_outline { 2.0 * thickness } else { 0.0 };
         let width = s.w + extra;
         let height = s.h + extra;
-        if is_outline {
+        if is_outline
+        {
             ShaderManager::set_vec2(&sh, ShaderManager::location(&sh, "size"), [width, height]);
             ShaderManager::set_float(&sh, ShaderManager::location(&sh, "thickness"), thickness);
             ShaderManager::set_vec4(&sh, ShaderManager::location(&sh, "outlineColor"), [1.0; 4]);
         }
 
-        for (name, value) in &sc.uniforms {
+        for (name, value) in &sc.uniforms
+        {
             let loc = ShaderManager::location(&sh, name);
-            if loc < 0 {
-                continue;
-            }
-            match value {
+            if loc < 0
+            { continue; }
+            match value
+            {
                 ShaderUniform::Float(v) => ShaderManager::set_float(&sh, loc, *v),
                 ShaderUniform::Vec2(v) => ShaderManager::set_vec2(&sh, loc, [v.x, v.y]),
                 ShaderUniform::Vec4(v) => ShaderManager::set_vec4(&sh, loc, [v.x, v.y, v.z, v.w]),
@@ -88,9 +106,22 @@ impl RenderSystem {
             ffi::BeginShaderMode(sh);
             ffi::DrawTexturePro(
                 white,
-                Rectangle { x: 0.0, y: 0.0, width: 1.0, height: 1.0 },
-                Rectangle { x: t.x, y: t.y, width, height },
-                Vector2 { x: width / 2.0, y: height / 2.0 },
+                Rectangle {
+                    x:      0.0,
+                    y:      0.0,
+                    width:  1.0,
+                    height: 1.0,
+                },
+                Rectangle {
+                    x: t.x,
+                    y: t.y,
+                    width,
+                    height,
+                },
+                Vector2 {
+                    x: width / 2.0,
+                    y: height / 2.0,
+                },
                 t.angle,
                 s.color,
             );

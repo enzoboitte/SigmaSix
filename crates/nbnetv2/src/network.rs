@@ -31,39 +31,56 @@ const HANDSHAKE_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
-pub enum Delivery {
+pub enum Delivery
+{
     ReliableOrdered = 1,
     UnreliableOrdered = 2,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EventType {
+pub enum EventType
+{
     Connected,
     Disconnected,
     Message,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
+pub struct Event
+{
     pub event_type: EventType,
-    pub peer_id: u32,
-    pub delivery: Delivery,
-    pub data: Vec<u8>,
+    pub peer_id:    u32,
+    pub delivery:   Delivery,
+    pub data:       Vec<u8>,
 }
 
-impl Event {
-    fn new(event_type: EventType, peer_id: u32) -> Self {
-        Self { event_type, peer_id, delivery: Delivery::ReliableOrdered, data: Vec::new() }
+impl Event
+{
+    fn new(event_type: EventType, peer_id: u32) -> Self
+    {
+        Self {
+            event_type,
+            peer_id,
+            delivery: Delivery::ReliableOrdered,
+            data: Vec::new(),
+        }
     }
 
-    fn message(peer_id: u32, delivery: Delivery, data: Vec<u8>) -> Self {
-        Self { event_type: EventType::Message, peer_id, delivery, data }
+    fn message(peer_id: u32, delivery: Delivery, data: Vec<u8>) -> Self
+    {
+        Self {
+            event_type: EventType::Message,
+            peer_id,
+            delivery,
+            data,
+        }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
-enum PacketType {
+enum PacketType
+{
     Hello = 1,
     Welcome,
     Reject,
@@ -74,9 +91,12 @@ enum PacketType {
     Disconnect,
 }
 
-impl PacketType {
-    fn from_u8(value: u8) -> Option<Self> {
-        Some(match value {
+impl PacketType
+{
+    fn from_u8(value: u8) -> Option<Self>
+    {
+        Some(match value
+        {
             1 => Self::Hello,
             2 => Self::Welcome,
             3 => Self::Reject,
@@ -90,14 +110,16 @@ impl PacketType {
     }
 }
 
-struct WirePacket {
+struct WirePacket
+{
     packet_type: PacketType,
-    session: u64,
-    sequence: u32,
-    payload: Vec<u8>,
+    session:     u64,
+    sequence:    u32,
+    payload:     Vec<u8>,
 }
 
-fn encode(packet_type: PacketType, session: u64, sequence: u32, payload: &[u8]) -> Option<Vec<u8>> {
+fn encode(packet_type: PacketType, session: u64, sequence: u32, payload: &[u8]) -> Option<Vec<u8>>
+{
     let mut writer = PacketWriter::new();
     let ok = writer.write_u16(WIRE_MAGIC)
         && writer.write_u8(WIRE_VERSION)
@@ -108,54 +130,64 @@ fn encode(packet_type: PacketType, session: u64, sequence: u32, payload: &[u8]) 
     ok.then(|| writer.into_bytes())
 }
 
-fn decode(input: &[u8]) -> Option<WirePacket> {
-    if input.len() < WIRE_HEADER_SIZE || input.len() > MAX_DATAGRAM_SIZE {
-        return None;
-    }
+fn decode(input: &[u8]) -> Option<WirePacket>
+{
+    if input.len() < WIRE_HEADER_SIZE || input.len() > MAX_DATAGRAM_SIZE
+    { return None; }
     let mut reader = PacketReader::new(input);
     let magic = reader.read_u16()?;
     let version = reader.read_u8()?;
     let packet_type = reader.read_u8()?;
     let session = reader.read_u64()?;
     let sequence = reader.read_u32()?;
-    if magic != WIRE_MAGIC || version != WIRE_VERSION {
-        return None;
-    }
+    if magic != WIRE_MAGIC || version != WIRE_VERSION
+    { return None; }
     let packet_type = PacketType::from_u8(packet_type)?;
     let mut payload = vec![0u8; reader.remaining()];
-    if !reader.read_bytes(&mut payload) {
-        return None;
-    }
-    Some(WirePacket { packet_type, session, sequence, payload })
+    if !reader.read_bytes(&mut payload)
+    { return None; }
+    Some(WirePacket {
+        packet_type,
+        session,
+        sequence,
+        payload,
+    })
 }
 
-fn is_newer(lhs: u32, rhs: u32) -> bool {
+fn is_newer(lhs: u32, rhs: u32) -> bool
+{
     let distance = lhs.wrapping_sub(rhs);
     distance != 0 && distance < 0x8000_0000
 }
 
-fn random_u64() -> u64 {
+fn random_u64() -> u64
+{
     let mut hasher = RandomState::new().build_hasher();
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     hasher.write_u128(nanos);
     hasher.finish()
 }
 
-fn random_nonzero() -> u64 {
-    loop {
+fn random_nonzero() -> u64
+{
+    loop
+    {
         let value = random_u64();
-        if value != 0 {
-            return value;
-        }
+        if value != 0
+        { return value; }
     }
 }
 
-fn random_nonce() -> u32 {
-    loop {
+fn random_nonce() -> u32
+{
+    loop
+    {
         let value = random_u64() as u32;
-        if value != 0 {
-            return value;
-        }
+        if value != 0
+        { return value; }
     }
 }
 
@@ -166,16 +198,22 @@ fn send_packet(
     session: u64,
     sequence: u32,
     payload: &[u8],
-) -> io::Result<()> {
+) -> io::Result<()>
+{
     let bytes = encode(packet_type, session, sequence, payload).ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "nbnetv2 packet exceeds the UDP datagram limit")
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "nbnetv2 packet exceeds the UDP datagram limit",
+        )
     })?;
     socket.send_to(target, &bytes)?;
     Ok(())
 }
 
-fn validate_protocol(protocol: &str) -> io::Result<()> {
-    if protocol.is_empty() || protocol.len() > 64 {
+fn validate_protocol(protocol: &str) -> io::Result<()>
+{
+    if protocol.is_empty() || protocol.len() > 64
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Protocol name must contain 1 to 64 bytes",
@@ -184,28 +222,32 @@ fn validate_protocol(protocol: &str) -> io::Result<()> {
     Ok(())
 }
 
-struct PendingPacket {
-    bytes: Vec<u8>,
+struct PendingPacket
+{
+    bytes:     Vec<u8>,
     last_sent: Instant,
 }
 
 #[derive(Default)]
-struct ReliableChannel {
-    next_outgoing: u32,
+struct ReliableChannel
+{
+    next_outgoing:     u32,
     expected_incoming: u32,
-    pending: BTreeMap<u32, PendingPacket>,
-    reordered: BTreeMap<u32, Vec<u8>>,
+    pending:           BTreeMap<u32, PendingPacket>,
+    reordered:         BTreeMap<u32, Vec<u8>>,
 }
 
 #[derive(Default)]
-struct Transport {
-    reliable: ReliableChannel,
+struct Transport
+{
+    reliable:        ReliableChannel,
     next_unreliable: u32,
     last_unreliable: u32,
-    has_unreliable: bool,
+    has_unreliable:  bool,
 }
 
-impl Transport {
+impl Transport
+{
     fn send(
         &mut self,
         socket: &mut UdpSocket,
@@ -214,30 +256,35 @@ impl Transport {
         delivery: Delivery,
         message: &[u8],
         now: Instant,
-    ) -> io::Result<bool> {
-        if message.len() > MAX_MESSAGE_SIZE {
-            return Ok(false);
-        }
+    ) -> io::Result<bool>
+    {
+        if message.len() > MAX_MESSAGE_SIZE
+        { return Ok(false); }
         let use_reliable = delivery == Delivery::ReliableOrdered;
-        if use_reliable && self.reliable.pending.len() >= MAX_PENDING_RELIABLE {
-            return Ok(false);
-        }
-        let (sequence, packet_type) = if use_reliable {
-            (self.reliable.next_outgoing, PacketType::Reliable)
-        } else {
-            (self.next_unreliable, PacketType::Unreliable)
-        };
-        let Some(bytes) = encode(packet_type, session, sequence, message) else {
-            return Ok(false);
-        };
+        if use_reliable && self.reliable.pending.len() >= MAX_PENDING_RELIABLE
+        { return Ok(false); }
+        let (sequence, packet_type) = if use_reliable
+        { (self.reliable.next_outgoing, PacketType::Reliable) }
+        else
+        { (self.next_unreliable, PacketType::Unreliable) };
+        let Some(bytes) = encode(packet_type, session, sequence, message)
+        else
+        { return Ok(false); };
         socket.send_to(target, &bytes)?;
 
-        if use_reliable {
-            self.reliable.pending.insert(sequence, PendingPacket { bytes, last_sent: now });
+        if use_reliable
+        {
+            self.reliable.pending.insert(
+                sequence,
+                PendingPacket {
+                    bytes,
+                    last_sent: now,
+                },
+            );
             self.reliable.next_outgoing = self.reliable.next_outgoing.wrapping_add(1);
-        } else {
-            self.next_unreliable = self.next_unreliable.wrapping_add(1);
         }
+        else
+        { self.next_unreliable = self.next_unreliable.wrapping_add(1); }
         Ok(true)
     }
 
@@ -249,39 +296,61 @@ impl Transport {
         session: u64,
         packet: WirePacket,
         mut emit: impl FnMut(Delivery, Vec<u8>),
-    ) -> io::Result<bool> {
-        match packet.packet_type {
-            PacketType::Acknowledge => {
-                if !packet.payload.is_empty() {
-                    return Ok(false);
-                }
+    ) -> io::Result<bool>
+    {
+        match packet.packet_type
+        {
+            PacketType::Acknowledge =>
+            {
+                if !packet.payload.is_empty()
+                { return Ok(false); }
                 self.reliable.pending.remove(&packet.sequence);
                 Ok(true)
             }
-            PacketType::Reliable => {
+            PacketType::Reliable =>
+            {
                 let channel = &mut self.reliable;
                 let distance = packet.sequence.wrapping_sub(channel.expected_incoming);
-                if distance < RELIABLE_RECEIVE_WINDOW {
-                    if packet.sequence != channel.expected_incoming {
-                        channel.reordered.entry(packet.sequence).or_insert(packet.payload);
-                    } else {
+                if distance < RELIABLE_RECEIVE_WINDOW
+                {
+                    if packet.sequence != channel.expected_incoming
+                    {
+                        channel
+                            .reordered
+                            .entry(packet.sequence)
+                            .or_insert(packet.payload);
+                    }
+                    else
+                    {
                         emit(Delivery::ReliableOrdered, packet.payload);
                         channel.expected_incoming = channel.expected_incoming.wrapping_add(1);
-                        while let Some(next) = channel.reordered.remove(&channel.expected_incoming) {
+                        while let Some(next) = channel.reordered.remove(&channel.expected_incoming)
+                        {
                             emit(Delivery::ReliableOrdered, next);
                             channel.expected_incoming = channel.expected_incoming.wrapping_add(1);
                         }
                     }
-                } else if is_newer(channel.expected_incoming, packet.sequence) {
-                    // A duplicate already delivered is still acknowledged.
-                } else {
-                    return Ok(false);
                 }
-                send_packet(socket, target, PacketType::Acknowledge, session, packet.sequence, &[])?;
+                else if is_newer(channel.expected_incoming, packet.sequence)
+                {
+                    // A duplicate already delivered is still acknowledged.
+                }
+                else
+                { return Ok(false); }
+                send_packet(
+                    socket,
+                    target,
+                    PacketType::Acknowledge,
+                    session,
+                    packet.sequence,
+                    &[],
+                )?;
                 Ok(true)
             }
-            PacketType::Unreliable => {
-                if !self.has_unreliable || is_newer(packet.sequence, self.last_unreliable) {
+            PacketType::Unreliable =>
+            {
+                if !self.has_unreliable || is_newer(packet.sequence, self.last_unreliable)
+                {
                     self.has_unreliable = true;
                     self.last_unreliable = packet.sequence;
                     emit(Delivery::UnreliableOrdered, packet.payload);
@@ -292,11 +361,12 @@ impl Transport {
         }
     }
 
-    fn update(&mut self, socket: &mut UdpSocket, target: Endpoint, now: Instant) -> io::Result<()> {
-        for pending in self.reliable.pending.values_mut() {
-            if now.duration_since(pending.last_sent) < RETRANSMIT_INTERVAL {
-                continue;
-            }
+    fn update(&mut self, socket: &mut UdpSocket, target: Endpoint, now: Instant) -> io::Result<()>
+    {
+        for pending in self.reliable.pending.values_mut()
+        {
+            if now.duration_since(pending.last_sent) < RETRANSMIT_INTERVAL
+            { continue; }
             socket.send_to(target, &pending.bytes)?;
             pending.last_sent = now;
         }
@@ -304,31 +374,36 @@ impl Transport {
     }
 }
 
-struct Peer {
-    id: u32,
-    session: u64,
-    nonce: u32,
-    endpoint: Endpoint,
-    transport: Transport,
-    last_seen: Instant,
+struct Peer
+{
+    id:              u32,
+    session:         u64,
+    nonce:           u32,
+    endpoint:        Endpoint,
+    transport:       Transport,
+    last_seen:       Instant,
     last_keep_alive: Instant,
 }
 
 /// Accepts connections from [`Client`]s speaking the same protocol string.
-pub struct Server {
-    socket: UdpSocket,
-    protocol: String,
-    max_peers: usize,
+pub struct Server
+{
+    socket:       UdpSocket,
+    protocol:     String,
+    max_peers:    usize,
     next_peer_id: u32,
-    peers: Vec<Peer>,
+    peers:        Vec<Peer>,
 }
 
-impl Server {
+impl Server
+{
     /// Binds to `0.0.0.0:port` (0 = ephemeral port).
-    pub fn new(port: u16, protocol: impl Into<String>, max_peers: usize) -> io::Result<Self> {
+    pub fn new(port: u16, protocol: impl Into<String>, max_peers: usize) -> io::Result<Self>
+    {
         let protocol = protocol.into();
         validate_protocol(&protocol)?;
-        if max_peers == 0 {
+        if max_peers == 0
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Server must allow at least one peer",
@@ -336,66 +411,109 @@ impl Server {
         }
         let mut socket = UdpSocket::new();
         socket.bind(Endpoint::from_ipv4("0.0.0.0", port)?)?;
-        Ok(Self { socket, protocol, max_peers, next_peer_id: 1, peers: Vec::new() })
+        Ok(Self {
+            socket,
+            protocol,
+            max_peers,
+            next_peer_id: 1,
+            peers: Vec::new(),
+        })
     }
 
     /// Same as `new(port, protocol, 16)` (the C++ default peer limit).
-    pub fn with_default_peers(port: u16, protocol: impl Into<String>) -> io::Result<Self> {
-        Self::new(port, protocol, 16)
-    }
+    pub fn with_default_peers(port: u16, protocol: impl Into<String>) -> io::Result<Self>
+    { Self::new(port, protocol, 16) }
 
-    pub fn local_port(&self) -> io::Result<u16> {
-        self.socket.local_port()
-    }
+    pub fn local_port(&self) -> io::Result<u16>
+    { self.socket.local_port() }
 
-    fn welcome(socket: &mut UdpSocket, peer: &Peer) -> io::Result<()> {
+    fn welcome(socket: &mut UdpSocket, peer: &Peer) -> io::Result<()>
+    {
         let mut payload = PacketWriter::new();
         payload.write_u32(peer.id);
-        send_packet(socket, peer.endpoint, PacketType::Welcome, peer.session, peer.nonce, payload.data())
+        send_packet(
+            socket,
+            peer.endpoint,
+            PacketType::Welcome,
+            peer.session,
+            peer.nonce,
+            payload.data(),
+        )
     }
 
-    pub fn poll(&mut self) -> io::Result<Vec<Event>> {
+    pub fn poll(&mut self) -> io::Result<Vec<Event>>
+    {
         let mut events = Vec::new();
         let now = Instant::now();
-        while let Some(datagram) = self.socket.receive()? {
-            let Some(packet) = decode(&datagram.payload) else {
-                continue;
-            };
+        while let Some(datagram) = self.socket.receive()?
+        {
+            let Some(packet) = decode(&datagram.payload)
+            else
+            { continue; };
             let sender = datagram.sender;
             let peer_index = self.peers.iter().position(|p| p.endpoint == sender);
 
-            if packet.packet_type == PacketType::Hello && packet.session == 0 {
+            if packet.packet_type == PacketType::Hello && packet.session == 0
+            {
                 let mut hello = PacketReader::new(&packet.payload);
-                let protocol = match hello.read_string() {
+                let protocol = match hello.read_string()
+                {
                     Some(protocol) if hello.remaining() == 0 => protocol,
                     _ => continue,
                 };
-                if protocol != self.protocol {
-                    send_packet(&mut self.socket, sender, PacketType::Reject, 0, packet.sequence, &[])?;
+                if protocol != self.protocol
+                {
+                    send_packet(
+                        &mut self.socket,
+                        sender,
+                        PacketType::Reject,
+                        0,
+                        packet.sequence,
+                        &[],
+                    )?;
                     continue;
                 }
-                if let Some(index) = peer_index {
+                if let Some(index) = peer_index
+                {
                     let peer = &mut self.peers[index];
-                    if peer.nonce == packet.sequence {
+                    if peer.nonce == packet.sequence
+                    {
                         peer.last_seen = now;
                         Self::welcome(&mut self.socket, peer)?;
-                    } else {
-                        send_packet(&mut self.socket, sender, PacketType::Reject, 0, packet.sequence, &[])?;
+                    }
+                    else
+                    {
+                        send_packet(
+                            &mut self.socket,
+                            sender,
+                            PacketType::Reject,
+                            0,
+                            packet.sequence,
+                            &[],
+                        )?;
                     }
                     continue;
                 }
-                if self.peers.len() >= self.max_peers {
-                    send_packet(&mut self.socket, sender, PacketType::Reject, 0, packet.sequence, &[])?;
+                if self.peers.len() >= self.max_peers
+                {
+                    send_packet(
+                        &mut self.socket,
+                        sender,
+                        PacketType::Reject,
+                        0,
+                        packet.sequence,
+                        &[],
+                    )?;
                     continue;
                 }
 
                 let mut session = random_nonzero();
-                while self.peers.iter().any(|p| p.session == session) {
-                    session = random_nonzero();
-                }
+                while self.peers.iter().any(|p| p.session == session)
+                { session = random_nonzero(); }
                 let mut peer_id = self.next_peer_id;
                 self.next_peer_id = self.next_peer_id.wrapping_add(1);
-                if peer_id == 0 {
+                if peer_id == 0
+                {
                     peer_id = self.next_peer_id;
                     self.next_peer_id = self.next_peer_id.wrapping_add(1);
                 }
@@ -414,44 +532,61 @@ impl Server {
                 continue;
             }
 
-            let Some(index) = peer_index else {
-                continue;
-            };
-            if packet.session != self.peers[index].session {
-                continue;
-            }
+            let Some(index) = peer_index
+            else
+            { continue; };
+            if packet.session != self.peers[index].session
+            { continue; }
             self.peers[index].last_seen = now;
 
-            match packet.packet_type {
-                PacketType::Disconnect => {
+            match packet.packet_type
+            {
+                PacketType::Disconnect =>
+                {
                     events.push(Event::new(EventType::Disconnected, self.peers[index].id));
                     self.peers.remove(index);
                     continue;
                 }
                 PacketType::KeepAlive => continue,
-                _ => {}
+                _ =>
+                {}
             }
 
             let peer = &mut self.peers[index];
             let peer_id = peer.id;
-            peer.transport.receive(&mut self.socket, peer.endpoint, peer.session, packet, |delivery, data| {
-                events.push(Event::message(peer_id, delivery, data));
-            })?;
+            peer.transport.receive(
+                &mut self.socket,
+                peer.endpoint,
+                peer.session,
+                packet,
+                |delivery, data| { events.push(Event::message(peer_id, delivery, data)); },
+            )?;
         }
 
         let mut index = 0;
-        while index < self.peers.len() {
+        while index < self.peers.len()
+        {
             let peer = &mut self.peers[index];
-            if now.duration_since(peer.last_seen) >= CONNECTION_TIMEOUT {
+            if now.duration_since(peer.last_seen) >= CONNECTION_TIMEOUT
+            {
                 events.push(Event::new(EventType::Disconnected, peer.id));
                 self.peers.remove(index);
                 continue;
             }
-            if now.duration_since(peer.last_keep_alive) >= KEEPALIVE_INTERVAL {
-                send_packet(&mut self.socket, peer.endpoint, PacketType::KeepAlive, peer.session, 0, &[])?;
+            if now.duration_since(peer.last_keep_alive) >= KEEPALIVE_INTERVAL
+            {
+                send_packet(
+                    &mut self.socket,
+                    peer.endpoint,
+                    PacketType::KeepAlive,
+                    peer.session,
+                    0,
+                    &[],
+                )?;
                 peer.last_keep_alive = now;
             }
-            peer.transport.update(&mut self.socket, peer.endpoint, now)?;
+            peer.transport
+                .update(&mut self.socket, peer.endpoint, now)?;
             index += 1;
         }
         Ok(events)
@@ -459,47 +594,64 @@ impl Server {
 
     /// Returns `Ok(false)` for an unknown peer, an oversized message or a full
     /// reliable send queue.
-    pub fn send(&mut self, peer_id: u32, delivery: Delivery, message: &[u8]) -> io::Result<bool> {
-        let Some(peer) = self.peers.iter_mut().find(|p| p.id == peer_id) else {
-            return Ok(false);
-        };
-        peer.transport.send(&mut self.socket, peer.endpoint, peer.session, delivery, message, Instant::now())
+    pub fn send(&mut self, peer_id: u32, delivery: Delivery, message: &[u8]) -> io::Result<bool>
+    {
+        let Some(peer) = self.peers.iter_mut().find(|p| p.id == peer_id)
+        else
+        { return Ok(false); };
+        peer.transport.send(
+            &mut self.socket,
+            peer.endpoint,
+            peer.session,
+            delivery,
+            message,
+            Instant::now(),
+        )
     }
 
-    pub fn send_reliable(&mut self, peer_id: u32, message: &PacketWriter) -> io::Result<bool> {
-        self.send(peer_id, Delivery::ReliableOrdered, message.data())
-    }
+    pub fn send_reliable(&mut self, peer_id: u32, message: &PacketWriter) -> io::Result<bool>
+    { self.send(peer_id, Delivery::ReliableOrdered, message.data()) }
 
-    pub fn send_unreliable(&mut self, peer_id: u32, message: &PacketWriter) -> io::Result<bool> {
-        self.send(peer_id, Delivery::UnreliableOrdered, message.data())
-    }
+    pub fn send_unreliable(&mut self, peer_id: u32, message: &PacketWriter) -> io::Result<bool>
+    { self.send(peer_id, Delivery::UnreliableOrdered, message.data()) }
 
-    pub fn disconnect(&mut self, peer_id: u32) -> io::Result<()> {
-        let Some(index) = self.peers.iter().position(|p| p.id == peer_id) else {
-            return Ok(());
-        };
+    pub fn disconnect(&mut self, peer_id: u32) -> io::Result<()>
+    {
+        let Some(index) = self.peers.iter().position(|p| p.id == peer_id)
+        else
+        { return Ok(()); };
         let peer = self.peers.remove(index);
-        send_packet(&mut self.socket, peer.endpoint, PacketType::Disconnect, peer.session, 0, &[])
+        send_packet(
+            &mut self.socket,
+            peer.endpoint,
+            PacketType::Disconnect,
+            peer.session,
+            0,
+            &[],
+        )
     }
 }
 
 /// Connects to a [`Server`] speaking the same protocol string.
-pub struct Client {
-    socket: UdpSocket,
-    protocol: String,
-    server: Option<Endpoint>,
-    nonce: u32,
-    session: u64,
-    id: u32,
-    transport: Transport,
+pub struct Client
+{
+    socket:          UdpSocket,
+    protocol:        String,
+    server:          Option<Endpoint>,
+    nonce:           u32,
+    session:         u64,
+    id:              u32,
+    transport:       Transport,
     connect_started: Instant,
-    last_hello: Instant,
-    last_seen: Instant,
+    last_hello:      Instant,
+    last_seen:       Instant,
     last_keep_alive: Instant,
 }
 
-impl Client {
-    pub fn new(protocol: impl Into<String>) -> io::Result<Self> {
+impl Client
+{
+    pub fn new(protocol: impl Into<String>) -> io::Result<Self>
+    {
         let protocol = protocol.into();
         validate_protocol(&protocol)?;
         let now = Instant::now();
@@ -518,23 +670,34 @@ impl Client {
         })
     }
 
-    fn send_hello(&mut self, server: Endpoint) -> io::Result<()> {
+    fn send_hello(&mut self, server: Endpoint) -> io::Result<()>
+    {
         let mut payload = PacketWriter::new();
         payload.write_string(&self.protocol);
-        send_packet(&mut self.socket, server, PacketType::Hello, 0, self.nonce, payload.data())?;
+        send_packet(
+            &mut self.socket,
+            server,
+            PacketType::Hello,
+            0,
+            self.nonce,
+            payload.data(),
+        )?;
         self.last_hello = Instant::now();
         Ok(())
     }
 
-    fn reset_connection(&mut self) {
+    fn reset_connection(&mut self)
+    {
         self.session = 0;
         self.id = 0;
         self.transport = Transport::default();
     }
 
     /// Starts the handshake; fails if already connecting or connected.
-    pub fn connect(&mut self, server: Endpoint) -> io::Result<()> {
-        if self.server.is_some() {
+    pub fn connect(&mut self, server: Endpoint) -> io::Result<()>
+    {
+        if self.server.is_some()
+        {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "Client is already connecting or connected",
@@ -547,20 +710,21 @@ impl Client {
         self.send_hello(server)
     }
 
-    pub fn poll(&mut self) -> io::Result<Vec<Event>> {
+    pub fn poll(&mut self) -> io::Result<Vec<Event>>
+    {
         let mut events = Vec::new();
         let now = Instant::now();
-        let Some(server) = self.server else {
-            return Ok(events);
-        };
+        let Some(server) = self.server
+        else
+        { return Ok(events); };
 
-        while let Some(datagram) = self.socket.receive()? {
-            if datagram.sender != server {
-                continue;
-            }
-            let Some(packet) = decode(&datagram.payload) else {
-                continue;
-            };
+        while let Some(datagram) = self.socket.receive()?
+        {
+            if datagram.sender != server
+            { continue; }
+            let Some(packet) = decode(&datagram.payload)
+            else
+            { continue; };
 
             if packet.packet_type == PacketType::Reject
                 && packet.session == 0
@@ -571,17 +735,19 @@ impl Client {
                 self.server = None;
                 return Ok(events);
             }
-            if packet.packet_type == PacketType::Welcome && packet.sequence == self.nonce {
-                if packet.session == 0 || (self.session != 0 && packet.session != self.session) {
-                    continue;
-                }
+            if packet.packet_type == PacketType::Welcome && packet.sequence == self.nonce
+            {
+                if packet.session == 0 || (self.session != 0 && packet.session != self.session)
+                { continue; }
                 let mut payload = PacketReader::new(&packet.payload);
-                let id = match payload.read_u32() {
+                let id = match payload.read_u32()
+                {
                     Some(id) if payload.remaining() == 0 => id,
                     _ => continue,
                 };
                 self.id = id;
-                if self.session == 0 {
+                if self.session == 0
+                {
                     self.session = packet.session;
                     self.last_seen = now;
                     self.last_keep_alive = now;
@@ -590,42 +756,62 @@ impl Client {
                 continue;
             }
 
-            if self.session == 0 || packet.session != self.session {
-                continue;
-            }
+            if self.session == 0 || packet.session != self.session
+            { continue; }
             self.last_seen = now;
-            match packet.packet_type {
-                PacketType::Disconnect | PacketType::Reject => {
+            match packet.packet_type
+            {
+                PacketType::Disconnect | PacketType::Reject =>
+                {
                     events.push(Event::new(EventType::Disconnected, self.id));
                     self.reset_connection();
                     self.server = None;
                     return Ok(events);
                 }
                 PacketType::KeepAlive => continue,
-                _ => {}
+                _ =>
+                {}
             }
 
             let id = self.id;
             let session = self.session;
-            self.transport.receive(&mut self.socket, server, session, packet, |delivery, data| {
-                events.push(Event::message(id, delivery, data));
-            })?;
+            self.transport.receive(
+                &mut self.socket,
+                server,
+                session,
+                packet,
+                |delivery, data| { events.push(Event::message(id, delivery, data)); },
+            )?;
         }
 
-        if self.session == 0 {
-            if now.duration_since(self.connect_started) >= CONNECTION_TIMEOUT {
+        if self.session == 0
+        {
+            if now.duration_since(self.connect_started) >= CONNECTION_TIMEOUT
+            {
                 events.push(Event::new(EventType::Disconnected, 0));
                 self.server = None;
-            } else if now.duration_since(self.last_hello) >= HANDSHAKE_INTERVAL {
-                self.send_hello(server)?;
             }
-        } else if now.duration_since(self.last_seen) >= CONNECTION_TIMEOUT {
+            else if now.duration_since(self.last_hello) >= HANDSHAKE_INTERVAL
+            { self.send_hello(server)?; }
+        }
+        else if now.duration_since(self.last_seen) >= CONNECTION_TIMEOUT
+        {
             events.push(Event::new(EventType::Disconnected, self.id));
             self.reset_connection();
             self.server = None;
-        } else {
-            if now.duration_since(self.last_keep_alive) >= KEEPALIVE_INTERVAL {
-                send_packet(&mut self.socket, server, PacketType::KeepAlive, self.session, 0, &[])?;
+        }
+        else
+        {
+            if now.duration_since(self.last_keep_alive) >= KEEPALIVE_INTERVAL
+            {
+                send_packet(
+                    &mut self.socket,
+                    server,
+                    PacketType::KeepAlive,
+                    self.session,
+                    0,
+                    &[],
+                )?;
                 self.last_keep_alive = now;
             }
             self.transport.update(&mut self.socket, server, now)?;
@@ -633,62 +819,83 @@ impl Client {
         Ok(events)
     }
 
-    pub fn connected(&self) -> bool {
-        self.session != 0
-    }
+    pub fn connected(&self) -> bool
+    { self.session != 0 }
 
-    pub fn peer_id(&self) -> u32 {
-        self.id
-    }
+    pub fn peer_id(&self) -> u32
+    { self.id }
 
     /// Returns `Ok(false)` when not connected, the message is oversized or
     /// the reliable send queue is full.
-    pub fn send(&mut self, delivery: Delivery, message: &[u8]) -> io::Result<bool> {
-        let (true, Some(server)) = (self.connected(), self.server) else {
-            return Ok(false);
-        };
+    pub fn send(&mut self, delivery: Delivery, message: &[u8]) -> io::Result<bool>
+    {
+        let (true, Some(server)) = (self.connected(), self.server)
+        else
+        { return Ok(false); };
         let session = self.session;
-        self.transport.send(&mut self.socket, server, session, delivery, message, Instant::now())
+        self.transport.send(
+            &mut self.socket,
+            server,
+            session,
+            delivery,
+            message,
+            Instant::now(),
+        )
     }
 
-    pub fn send_reliable(&mut self, message: &PacketWriter) -> io::Result<bool> {
-        self.send(Delivery::ReliableOrdered, message.data())
-    }
+    pub fn send_reliable(&mut self, message: &PacketWriter) -> io::Result<bool>
+    { self.send(Delivery::ReliableOrdered, message.data()) }
 
-    pub fn send_unreliable(&mut self, message: &PacketWriter) -> io::Result<bool> {
-        self.send(Delivery::UnreliableOrdered, message.data())
-    }
+    pub fn send_unreliable(&mut self, message: &PacketWriter) -> io::Result<bool>
+    { self.send(Delivery::UnreliableOrdered, message.data()) }
 
-    pub fn disconnect(&mut self) -> io::Result<()> {
-        let (true, Some(server)) = (self.connected(), self.server) else {
-            return Ok(());
-        };
+    pub fn disconnect(&mut self) -> io::Result<()>
+    {
+        let (true, Some(server)) = (self.connected(), self.server)
+        else
+        { return Ok(()); };
         let session = self.session;
         self.reset_connection();
         self.server = None;
-        send_packet(&mut self.socket, server, PacketType::Disconnect, session, 0, &[])
+        send_packet(
+            &mut self.socket,
+            server,
+            PacketType::Disconnect,
+            session,
+            0,
+            &[],
+        )
     }
 }
 
 #[cfg(test)]
-mod tests {
+mod tests
+{
     use super::*;
     use std::thread::sleep;
 
-    fn pump(server: &mut Server, client: &mut Client, server_events: &mut Vec<Event>, client_events: &mut Vec<Event>, until: impl Fn(&[Event], &[Event]) -> bool) {
-        for _ in 0..400 {
+    fn pump(
+        server: &mut Server,
+        client: &mut Client,
+        server_events: &mut Vec<Event>,
+        client_events: &mut Vec<Event>,
+        until: impl Fn(&[Event], &[Event]) -> bool,
+    )
+    {
+        for _ in 0..400
+        {
             server_events.extend(server.poll().unwrap());
             client_events.extend(client.poll().unwrap());
-            if until(server_events, client_events) {
-                return;
-            }
+            if until(server_events, client_events)
+            { return; }
             sleep(Duration::from_millis(5));
         }
         panic!("timed out: server={server_events:?} client={client_events:?}");
     }
 
     #[test]
-    fn wire_roundtrip_and_validation() {
+    fn wire_roundtrip_and_validation()
+    {
         let bytes = encode(PacketType::Reliable, 42, 7, b"abc").unwrap();
         assert_eq!(bytes.len(), WIRE_HEADER_SIZE + 3);
         let packet = decode(&bytes).unwrap();
@@ -705,7 +912,8 @@ mod tests {
     }
 
     #[test]
-    fn localhost_connect_and_reliable_exchange() {
+    fn localhost_connect_and_reliable_exchange()
+    {
         let mut server = Server::new(0, "nbnetv2-test", 4).unwrap();
         let port = server.local_port().unwrap();
         let mut client = Client::new("nbnetv2-test").unwrap();
@@ -724,9 +932,13 @@ mod tests {
         let mut msg = PacketWriter::new();
         msg.write_string("ping");
         assert!(client.send_reliable(&msg).unwrap());
-        assert!(server.send(peer_id, Delivery::ReliableOrdered, b"pong").unwrap());
+        assert!(server
+            .send(peer_id, Delivery::ReliableOrdered, b"pong")
+            .unwrap());
         assert!(!server.send(999, Delivery::ReliableOrdered, b"x").unwrap());
-        assert!(!client.send(Delivery::ReliableOrdered, &[0; MAX_MESSAGE_SIZE + 1]).unwrap());
+        assert!(!client
+            .send(Delivery::ReliableOrdered, &[0; MAX_MESSAGE_SIZE + 1])
+            .unwrap());
 
         se.clear();
         ce.clear();
@@ -734,10 +946,22 @@ mod tests {
             s.iter().any(|e| e.event_type == EventType::Message)
                 && c.iter().any(|e| e.event_type == EventType::Message)
         });
-        let sm = se.iter().find(|e| e.event_type == EventType::Message).unwrap();
-        assert_eq!((sm.peer_id, sm.delivery), (peer_id, Delivery::ReliableOrdered));
-        assert_eq!(PacketReader::new(&sm.data).read_string().as_deref(), Some("ping"));
-        let cm = ce.iter().find(|e| e.event_type == EventType::Message).unwrap();
+        let sm = se
+            .iter()
+            .find(|e| e.event_type == EventType::Message)
+            .unwrap();
+        assert_eq!(
+            (sm.peer_id, sm.delivery),
+            (peer_id, Delivery::ReliableOrdered)
+        );
+        assert_eq!(
+            PacketReader::new(&sm.data).read_string().as_deref(),
+            Some("ping")
+        );
+        let cm = ce
+            .iter()
+            .find(|e| e.event_type == EventType::Message)
+            .unwrap();
         assert_eq!(cm.data, b"pong");
 
         // Acks drain the reliable queues.
@@ -751,20 +975,20 @@ mod tests {
         se.clear();
         ce.clear();
         pump(&mut server, &mut client, &mut se, &mut ce, |s, _| {
-            s.iter().any(|e| e.event_type == EventType::Disconnected && e.peer_id == peer_id)
+            s.iter()
+                .any(|e| e.event_type == EventType::Disconnected && e.peer_id == peer_id)
         });
     }
 
     #[test]
-    fn protocol_mismatch_is_rejected() {
+    fn protocol_mismatch_is_rejected()
+    {
         let mut server = Server::new(0, "proto-a", 4).unwrap();
         let port = server.local_port().unwrap();
         let mut client = Client::new("proto-b").unwrap();
         client.connect(Endpoint::new([127, 0, 0, 1], port)).unwrap();
         let (mut se, mut ce) = (Vec::new(), Vec::new());
-        pump(&mut server, &mut client, &mut se, &mut ce, |_, c| {
-            c.iter().any(|e| e.event_type == EventType::Disconnected)
-        });
+        pump(&mut server, &mut client, &mut se, &mut ce, |_, c| { c.iter().any(|e| e.event_type == EventType::Disconnected) });
         assert!(se.is_empty());
         assert!(!client.connected());
     }

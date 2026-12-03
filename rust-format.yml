@@ -1,0 +1,16 @@
+id: blocs-courts
+language: Rust
+rule:
+  pattern:
+    context: 'fn f() { $$$BODY }'
+    selector: block
+  regex: '^\{\r?\n[ \t]*[^\r\n]*\S[ \t]*\r?\n[ \t]*\}$'
+  has:
+    all:
+      - nthChild: 1
+      - nthChild:
+          position: 1
+          reverse: true
+  not:
+    regex: '//|/\*|\*/'
+fix: '{ $$$BODY }'

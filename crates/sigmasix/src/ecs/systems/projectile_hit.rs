@@ -5,31 +5,34 @@ use std::rc::Rc;
 use raylib::ffi::{Vector2, Vector3};
 use sigma_ecs::{Entity, Registry, NULL_ENTITY};
 
-use crate::scene::camera::SceneCamera;
 use crate::components::{Dead, Enemy, Projectile, Tag, Transform2D};
 use crate::core::system::System;
-use crate::ecs::systems::collision::{CollisionEvent, CollisionSystem};
 use crate::core::utils::get_normalized_direction;
+use crate::ecs::systems::collision::{CollisionEvent, CollisionSystem};
+use crate::scene::camera::SceneCamera;
 
 /// Applies projectile damage to enemies on collision begin and destroys the projectile.
-pub struct ProjectileHitSystem {
+pub struct ProjectileHitSystem
+{
     collisions: Rc<RefCell<CollisionSystem>>,
-    camera: Rc<RefCell<SceneCamera>>,
+    camera:     Rc<RefCell<SceneCamera>>,
 }
 
-impl ProjectileHitSystem {
+impl ProjectileHitSystem
+{
     #[allow(dead_code)]
     pub const KNOCKBACK_FORCE: f32 = 80.0;
     #[allow(dead_code)]
     pub const KNOCKBACK_DURATION: f32 = 0.2;
 
-    pub fn new(collisions: Rc<RefCell<CollisionSystem>>, camera: Rc<RefCell<SceneCamera>>) -> Self {
-        Self { collisions, camera }
-    }
+    pub fn new(collisions: Rc<RefCell<CollisionSystem>>, camera: Rc<RefCell<SceneCamera>>) -> Self
+    { Self { collisions, camera } }
 }
 
-fn trace_debug(msg: String) {
-    if let Ok(msg) = CString::new(msg) {
+fn trace_debug(msg: String)
+{
+    if let Ok(msg) = CString::new(msg)
+    {
         unsafe {
             raylib::ffi::TraceLog(
                 raylib::ffi::TraceLogLevel::LOG_DEBUG as i32,
@@ -40,36 +43,35 @@ fn trace_debug(msg: String) {
     }
 }
 
-impl System for ProjectileHitSystem {
-    fn fixed_update(&mut self, r: &mut Registry, _dt: f32) {
+impl System for ProjectileHitSystem
+{
+    fn fixed_update(&mut self, r: &mut Registry, _dt: f32)
+    {
         let events: Vec<CollisionEvent> = self.collisions.borrow().events().to_vec();
         let mut projectiles_to_destroy: Vec<Entity> = Vec::new();
 
-        for event in events {
-            if !event.began {
-                continue;
-            }
+        for event in events
+        {
+            if !event.began
+            { continue; }
 
-            let (projectile, target) = if r.has::<Projectile>(event.a) {
-                (event.a, event.b)
-            } else if r.has::<Projectile>(event.b) {
-                (event.b, event.a)
-            } else {
-                (NULL_ENTITY, NULL_ENTITY)
-            };
+            let (projectile, target) = if r.has::<Projectile>(event.a)
+            { (event.a, event.b) }
+            else if r.has::<Projectile>(event.b)
+            { (event.b, event.a) }
+            else
+            { (NULL_ENTITY, NULL_ENTITY) };
 
-            if r.has::<Dead>(target) {
-                continue;
-            }
-            if projectile == NULL_ENTITY {
-                continue;
-            }
+            if r.has::<Dead>(target)
+            { continue; }
+            if projectile == NULL_ENTITY
+            { continue; }
             let owner = r.get::<Projectile>(projectile).owner;
-            if owner == target {
-                continue;
-            }
+            if owner == target
+            { continue; }
 
-            if r.has::<Enemy>(target) {
+            if r.has::<Enemy>(target)
+            {
                 let health = {
                     let enemy = r.get::<Enemy>(target);
                     enemy.health = (enemy.health - 10).max(0);
@@ -78,16 +80,27 @@ impl System for ProjectileHitSystem {
                 let uuid = r.get::<Tag>(target).uuid.clone();
                 trace_debug(format!("Hit enemy, uuid: {uuid}, health: {health}"));
 
-                if health <= 0 {
+                if health <= 0
+                {
                     let t_target = *r.get::<Transform2D>(target);
                     let t_owner = *r.get::<Transform2D>(owner);
 
                     let mut dead = Dead::default();
-                    dead.blood_trail.world_position = Vector3 { x: t_target.x, y: t_target.y, z: 0.0 };
+                    dead.blood_trail.world_position = Vector3 {
+                        x: t_target.x,
+                        y: t_target.y,
+                        z: 0.0,
+                    };
                     dead.blood_trail.intensity = 1.0;
                     dead.blood_trail.direction = get_normalized_direction(
-                        Vector2 { x: t_owner.x, y: t_owner.y },
-                        Vector2 { x: t_target.x, y: t_target.y },
+                        Vector2 {
+                            x: t_owner.x,
+                            y: t_owner.y,
+                        },
+                        Vector2 {
+                            x: t_target.x,
+                            y: t_target.y,
+                        },
                     );
                     dead.owner = owner;
                     dead.target = target;
@@ -102,10 +115,10 @@ impl System for ProjectileHitSystem {
             }
         }
 
-        for projectile in projectiles_to_destroy {
-            if r.has::<Projectile>(projectile) {
-                r.destroy(projectile);
-            }
+        for projectile in projectiles_to_destroy
+        {
+            if r.has::<Projectile>(projectile)
+            { r.destroy(projectile); }
         }
     }
 }

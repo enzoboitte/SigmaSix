@@ -16,25 +16,26 @@ use nbnetv2::*;
 use sigma_ecs::{ChangeKind, Entity, InputQuery, InputValue, Registry};
 
 #[derive(Default)]
-struct TrackedComponent {
+struct TrackedComponent
+{
     value: i32,
 }
 
-fn tick() {
-    sleep(Duration::from_millis(1));
-}
+fn tick()
+{ sleep(Duration::from_millis(1)); }
 
-fn localhost(port: u16) -> Endpoint {
-    Endpoint::from_ipv4("127.0.0.1", port).unwrap()
-}
+fn localhost(port: u16) -> Endpoint
+{ Endpoint::from_ipv4("127.0.0.1", port).unwrap() }
 
-fn encode_tracked(component: &TrackedComponent, packet: &mut ComponentWriter) -> bool {
-    packet.write_u32(component.value as u32)
-}
+fn encode_tracked(component: &TrackedComponent, packet: &mut ComponentWriter) -> bool
+{ packet.write_u32(component.value as u32) }
 
-fn decode_tracked(packet: &mut ComponentReader<'_>, component: &mut TrackedComponent) -> bool {
-    match packet.read_u32() {
-        Some(value) => {
+fn decode_tracked(packet: &mut ComponentReader<'_>, component: &mut TrackedComponent) -> bool
+{
+    match packet.read_u32()
+    {
+        Some(value) =>
+        {
             component.value = value as i32;
             true
         }
@@ -43,12 +44,15 @@ fn decode_tracked(packet: &mut ComponentReader<'_>, component: &mut TrackedCompo
 }
 
 #[test]
-fn registry_change_tracking() {
+fn registry_change_tracking()
+{
     let mut registry = Registry::new();
     let changes: Rc<RefCell<Vec<(ChangeKind, i32)>>> = Rc::default();
     let sink = Rc::clone(&changes);
     registry.set_change_listener(move |change| {
-        let value = change.component_as::<TrackedComponent>().map_or(0, |c| c.value);
+        let value = change
+            .component_as::<TrackedComponent>()
+            .map_or(0, |c| c.value);
         sink.borrow_mut().push((change.kind, value));
     });
     let len = || changes.borrow().len();
@@ -79,9 +83,12 @@ fn registry_change_tracking() {
 }
 
 #[test]
-fn registry_snapshot_serializer_and_replication_smoke() {
+fn registry_snapshot_serializer_and_replication_smoke()
+{
     let mut serializer = EcsRegistrySnapshotSerializer::new();
-    serializer.register_component::<TrackedComponent>(1, encode_tracked, decode_tracked).unwrap();
+    serializer
+        .register_component::<TrackedComponent>(1, encode_tracked, decode_tracked)
+        .unwrap();
     let mut source = Registry::new();
     let mut target = Registry::new();
     let source_entity = source.create();
@@ -90,16 +97,30 @@ fn registry_snapshot_serializer_and_replication_smoke() {
     assert_eq!(snapshots.len(), 1);
     let target_entity = target.create();
     assert!(serializer.apply(&mut target, target_entity, &snapshots[0].state));
-    assert_eq!(target.get_untracked::<TrackedComponent>(target_entity).value, 17);
+    assert_eq!(
+        target
+            .get_untracked::<TrackedComponent>(target_entity)
+            .value,
+        17
+    );
     source.get::<TrackedComponent>(source_entity).value = 23;
     let updated = serializer.collect(&mut source).unwrap();
     assert!(serializer.apply(&mut target, target_entity, &updated[0].state));
-    assert_eq!(target.get_untracked::<TrackedComponent>(target_entity).value, 23);
+    assert_eq!(
+        target
+            .get_untracked::<TrackedComponent>(target_entity)
+            .value,
+        23
+    );
 
     let mut replication_server = EcsRegistryReplicationServer::new();
     let mut replication_client = EcsRegistryReplicationClient::new(|r, _| r.create());
-    replication_server.register_component::<TrackedComponent>(1, encode_tracked, decode_tracked).unwrap();
-    replication_client.register_component::<TrackedComponent>(1, encode_tracked, decode_tracked).unwrap();
+    replication_server
+        .register_component::<TrackedComponent>(1, encode_tracked, decode_tracked)
+        .unwrap();
+    replication_client
+        .register_component::<TrackedComponent>(1, encode_tracked, decode_tracked)
+        .unwrap();
     let mut server = ServerEcsAdapter::with_default_peers(
         0,
         "registry-replication-test",
@@ -109,13 +130,16 @@ fn registry_snapshot_serializer_and_replication_smoke() {
     )
     .unwrap();
     replication_server.poll(&mut server, &mut source).unwrap();
-    replication_server.publish(&mut server, &mut source, 1).unwrap();
+    replication_server
+        .publish(&mut server, &mut source, 1)
+        .unwrap();
     let mut client = ClientEcsAdapter::new(localhost(1), "registry-replication-test").unwrap();
     replication_client.poll(&mut client, &mut target).unwrap();
     client.disconnect().unwrap();
 }
 
-fn sample_writer() -> PacketWriter {
+fn sample_writer() -> PacketWriter
+{
     let mut writer = PacketWriter::new();
     assert!(writer.write_u8(0xAB));
     assert!(writer.write_u16(0x1234));
@@ -126,7 +150,8 @@ fn sample_writer() -> PacketWriter {
 }
 
 #[test]
-fn packet_round_trip_and_bounds() {
+fn packet_round_trip_and_bounds()
+{
     let writer = sample_writer();
     let mut reader = PacketReader::new(writer.data());
     assert_eq!(reader.read_u8(), Some(0xAB));
@@ -143,19 +168,23 @@ fn packet_round_trip_and_bounds() {
 }
 
 #[test]
-fn udp_socket_send_receive() {
+fn udp_socket_send_receive()
+{
     let writer = sample_writer();
     let mut receiver = UdpSocket::new();
     receiver.bind(localhost(0)).unwrap();
     let mut sender = UdpSocket::new();
     let destination = localhost(receiver.local_port().unwrap());
-    assert_eq!(sender.send_to(destination, writer.data()).unwrap(), writer.size());
+    assert_eq!(
+        sender.send_to(destination, writer.data()).unwrap(),
+        writer.size()
+    );
 
     let mut datagram = receiver.receive().unwrap();
-    for _ in 0..100 {
-        if datagram.is_some() {
-            break;
-        }
+    for _ in 0..100
+    {
+        if datagram.is_some()
+        { break; }
         tick();
         datagram = receiver.receive().unwrap();
     }
@@ -164,25 +193,33 @@ fn udp_socket_send_receive() {
     assert_ne!(datagram.sender.port, 0);
 }
 
-struct Relay {
-    socket: UdpSocket,
-    server: Endpoint,
-    client: Option<Endpoint>,
+struct Relay
+{
+    socket:                 UdpSocket,
+    server:                 Endpoint,
+    client:                 Option<Endpoint>,
     dropped_first_reliable: bool,
 }
 
-impl Relay {
-    fn pump(&mut self) {
-        while let Some(packet) = self.socket.receive().unwrap() {
-            if packet.sender == self.server {
-                if let Some(client) = self.client {
-                    let _ = self.socket.send_to(client, &packet.payload);
-                }
+impl Relay
+{
+    fn pump(&mut self)
+    {
+        while let Some(packet) = self.socket.receive().unwrap()
+        {
+            if packet.sender == self.server
+            {
+                if let Some(client) = self.client
+                { let _ = self.socket.send_to(client, &packet.payload); }
                 continue;
             }
             self.client = Some(packet.sender);
             let p = &packet.payload;
-            if !self.dropped_first_reliable && p.len() >= 16 && p[3] == 4 && p[12..16] == [0, 0, 0, 0] {
+            if !self.dropped_first_reliable
+                && p.len() >= 16
+                && p[3] == 4
+                && p[12..16] == [0, 0, 0, 0]
+            {
                 self.dropped_first_reliable = true;
                 continue;
             }
@@ -192,7 +229,8 @@ impl Relay {
 }
 
 #[test]
-fn client_server_through_lossy_relay() {
+fn client_server_through_lossy_relay()
+{
     let writer = sample_writer();
     let mut server = Server::with_default_peers(0, "sigmasix-test").unwrap();
     let mut socket = UdpSocket::new();
@@ -210,22 +248,25 @@ fn client_server_through_lossy_relay() {
 
     let mut connected = false;
     let mut server_peer = 0;
-    for _ in 0..1000 {
-        if connected {
-            break;
+    for _ in 0..1000
+    {
+        if connected
+        { break; }
+        relay.pump();
+        for event in server.poll().unwrap()
+        {
+            if event.event_type == EventType::Connected
+            { server_peer = event.peer_id; }
         }
         relay.pump();
-        for event in server.poll().unwrap() {
-            if event.event_type == EventType::Connected {
-                server_peer = event.peer_id;
-            }
-        }
+        connected |= client
+            .poll()
+            .unwrap()
+            .iter()
+            .any(|e| e.event_type == EventType::Connected);
         relay.pump();
-        connected |= client.poll().unwrap().iter().any(|e| e.event_type == EventType::Connected);
-        relay.pump();
-        if !connected {
-            tick();
-        }
+        if !connected
+        { tick(); }
     }
     assert!(connected);
     assert_ne!(server_peer, 0);
@@ -240,16 +281,17 @@ fn client_server_through_lossy_relay() {
 
     let mut reliable_messages: Vec<Vec<u8>> = Vec::new();
     let mut got_unreliable = false;
-    for _ in 0..1000 {
-        if reliable_messages.len() >= 2 && got_unreliable {
-            break;
-        }
+    for _ in 0..1000
+    {
+        if reliable_messages.len() >= 2 && got_unreliable
+        { break; }
         relay.pump();
-        for event in server.poll().unwrap() {
-            if event.event_type != EventType::Message {
-                continue;
-            }
-            match event.delivery {
+        for event in server.poll().unwrap()
+        {
+            if event.event_type != EventType::Message
+            { continue; }
+            match event.delivery
+            {
                 Delivery::ReliableOrdered => reliable_messages.push(event.data),
                 Delivery::UnreliableOrdered => got_unreliable = event.data == writer.data(),
             }
@@ -257,9 +299,8 @@ fn client_server_through_lossy_relay() {
         relay.pump();
         client.poll().unwrap();
         relay.pump();
-        if reliable_messages.len() < 2 || !got_unreliable {
-            tick();
-        }
+        if reliable_messages.len() < 2 || !got_unreliable
+        { tick(); }
     }
     assert_eq!(reliable_messages.len(), 2);
     assert_eq!(reliable_messages[0], first_writer.data());
@@ -271,10 +312,10 @@ fn client_server_through_lossy_relay() {
     assert!(response_writer.write_string("ok"));
     assert!(server.send_reliable(server_peer, &response_writer).unwrap());
     let mut received_response = false;
-    for _ in 0..1000 {
-        if received_response {
-            break;
-        }
+    for _ in 0..1000
+    {
+        if received_response
+        { break; }
         relay.pump();
         received_response |= client.poll().unwrap().iter().any(|e| {
             e.event_type == EventType::Message
@@ -283,9 +324,8 @@ fn client_server_through_lossy_relay() {
         });
         server.poll().unwrap();
         relay.pump();
-        if !received_response {
-            tick();
-        }
+        if !received_response
+        { tick(); }
     }
     assert!(received_response);
     client.disconnect().unwrap();
@@ -295,18 +335,21 @@ fn client_server_through_lossy_relay() {
 
     client.connect(relay_endpoint).unwrap();
     let mut reconnected = false;
-    for _ in 0..1000 {
-        if reconnected {
-            break;
-        }
+    for _ in 0..1000
+    {
+        if reconnected
+        { break; }
         relay.pump();
         server.poll().unwrap();
         relay.pump();
-        reconnected |= client.poll().unwrap().iter().any(|e| e.event_type == EventType::Connected);
+        reconnected |= client
+            .poll()
+            .unwrap()
+            .iter()
+            .any(|e| e.event_type == EventType::Connected);
         relay.pump();
-        if !reconnected {
-            tick();
-        }
+        if !reconnected
+        { tick(); }
     }
     assert!(reconnected);
     client.disconnect().unwrap();
@@ -316,70 +359,85 @@ fn client_server_through_lossy_relay() {
     let mut rejected = Client::new("wrong-protocol").unwrap();
     rejected.connect(relay_endpoint).unwrap();
     let mut got_rejected = false;
-    for _ in 0..1000 {
-        if got_rejected {
-            break;
-        }
+    for _ in 0..1000
+    {
+        if got_rejected
+        { break; }
         relay.pump();
         server.poll().unwrap();
         relay.pump();
-        got_rejected |= rejected.poll().unwrap().iter().any(|e| e.event_type == EventType::Disconnected);
+        got_rejected |= rejected
+            .poll()
+            .unwrap()
+            .iter()
+            .any(|e| e.event_type == EventType::Disconnected);
         relay.pump();
-        if !got_rejected {
-            tick();
-        }
+        if !got_rejected
+        { tick(); }
     }
     assert!(got_rejected);
 }
 
 /// Stand-in for the C++ `TestRegistry` counters.
 #[derive(Default)]
-struct Counters {
-    spawned: Cell<i32>,
-    removed: Cell<i32>,
+struct Counters
+{
+    spawned:           Cell<i32>,
+    removed:           Cell<i32>,
     received_commands: Cell<i32>,
     applied_snapshots: Cell<i32>,
-    replica_states: RefCell<HashMap<Entity, Vec<u8>>>,
+    replica_states:    RefCell<HashMap<Entity, Vec<u8>>>,
 }
 
-fn counted_registry() -> (Registry, Rc<Counters>) {
+fn counted_registry() -> (Registry, Rc<Counters>)
+{
     let counters = Rc::new(Counters::default());
     let mut registry = Registry::new();
     let sink = Rc::clone(&counters);
     registry.set_change_listener(move |change| {
-        if change.kind == ChangeKind::EntityDestroyed {
-            sink.removed.set(sink.removed.get() + 1);
-        }
+        if change.kind == ChangeKind::EntityDestroyed
+        { sink.removed.set(sink.removed.get() + 1); }
     });
     (registry, counters)
 }
 
-fn replica_client(counters: &Rc<Counters>) -> EcsReplicationClient {
+fn replica_client(counters: &Rc<Counters>) -> EcsReplicationClient
+{
     let counters = Rc::clone(counters);
     EcsReplicationClient::new(
         |r, _| r.create(),
         move |_, entity, state| {
-            counters.replica_states.borrow_mut().insert(entity, state.to_vec());
+            counters
+                .replica_states
+                .borrow_mut()
+                .insert(entity, state.to_vec());
         },
     )
 }
 
-fn keyboard(action: InputAction, code: i32) -> InputQuery {
-    InputQuery { device: InputDevice::Keyboard as u8, action: action as u8, code }
+fn keyboard(action: InputAction, code: i32) -> InputQuery
+{
+    InputQuery {
+        device: InputDevice::Keyboard as u8,
+        action: action as u8,
+        code,
+    }
 }
 
-fn wait_until(mut step: impl FnMut() -> bool) -> bool {
-    for _ in 0..1000 {
-        if step() {
-            return true;
-        }
+fn wait_until(mut step: impl FnMut() -> bool) -> bool
+{
+    for _ in 0..1000
+    {
+        if step()
+        { return true; }
         tick();
     }
     false
 }
 
 #[test]
-fn ecs_adapters_inputs_and_replication() {
+fn ecs_adapters_inputs_and_replication()
+{
     let (mut server_registry, server_counters) = counted_registry();
     let (mut client_registry, client_counters) = counted_registry();
     let spawned = Rc::clone(&server_counters);
@@ -392,8 +450,11 @@ fn ecs_adapters_inputs_and_replication() {
             r.create()
         },
         move |_, _, event| {
-            if PacketReader::new(&event.data).read_u8() == Some(9) {
-                commands.received_commands.set(commands.received_commands.get() + 1);
+            if PacketReader::new(&event.data).read_u8() == Some(9)
+            {
+                commands
+                    .received_commands
+                    .set(commands.received_commands.get() + 1);
             }
         },
         |r, e| r.destroy(e),
@@ -416,9 +477,8 @@ fn ecs_adapters_inputs_and_replication() {
     assert!(command.write_u8(9));
     assert!(ecs_client.send_input(&command).unwrap());
     wait_until(|| {
-        if server_counters.received_commands.get() != 0 {
-            return true;
-        }
+        if server_counters.received_commands.get() != 0
+        { return true; }
         ecs_server.poll(&mut server_registry).unwrap();
         ecs_client.poll(&mut client_registry, |_, _| {}).unwrap();
         server_counters.received_commands.get() != 0
@@ -433,8 +493,11 @@ fn ecs_adapters_inputs_and_replication() {
         ecs_server.poll(&mut server_registry).unwrap();
         ecs_client
             .poll(&mut client_registry, |_, event| {
-                if PacketReader::new(&event.data).read_u32() == Some(42) {
-                    client_counters.applied_snapshots.set(client_counters.applied_snapshots.get() + 1);
+                if PacketReader::new(&event.data).read_u32() == Some(42)
+                {
+                    client_counters
+                        .applied_snapshots
+                        .set(client_counters.applied_snapshots.get() + 1);
                     snapshot_applied = true;
                 }
             })
@@ -447,17 +510,27 @@ fn ecs_adapters_inputs_and_replication() {
     // Networked input relays.
     let mut input_server = EcsRegistryReplicationServer::new();
     let mut input_client = EcsRegistryReplicationClient::new(|r, _| r.create());
-    let player_entity = ecs_server.entity_for_peer(ecs_client.peer_id()).expect("player entity");
-    input_client.poll(&mut ecs_client, &mut client_registry).unwrap();
+    let player_entity = ecs_server
+        .entity_for_peer(ecs_client.peer_id())
+        .expect("player entity");
+    input_client
+        .poll(&mut ecs_client, &mut client_registry)
+        .unwrap();
 
     let local = |button: bool, x: f32| InputValue { button, x, y: 0.0 };
     let pressed_query = keyboard(InputAction::Pressed, 32);
     let client_pressed = client_registry.query_input(1, &pressed_query, &local(true, 0.0));
     assert!(client_pressed.is_some_and(|v| !v.button));
-    input_client.poll(&mut ecs_client, &mut client_registry).unwrap();
+    input_client
+        .poll(&mut ecs_client, &mut client_registry)
+        .unwrap();
     assert!(wait_until(|| {
-        input_server.poll(&mut ecs_server, &mut server_registry).unwrap();
-        input_client.poll(&mut ecs_client, &mut client_registry).unwrap();
+        input_server
+            .poll(&mut ecs_server, &mut server_registry)
+            .unwrap();
+        input_client
+            .poll(&mut ecs_client, &mut client_registry)
+            .unwrap();
         server_registry
             .query_input(player_entity, &pressed_query, &InputValue::default())
             .is_some_and(|v| v.button)
@@ -466,10 +539,16 @@ fn ecs_adapters_inputs_and_replication() {
     let down_query = keyboard(InputAction::Down, 68);
     let client_down = client_registry.query_input(1, &down_query, &local(true, 0.0));
     assert!(client_down.is_some_and(|v| !v.button));
-    input_client.poll(&mut ecs_client, &mut client_registry).unwrap();
+    input_client
+        .poll(&mut ecs_client, &mut client_registry)
+        .unwrap();
     assert!(wait_until(|| {
-        input_server.poll(&mut ecs_server, &mut server_registry).unwrap();
-        input_client.poll(&mut ecs_client, &mut client_registry).unwrap();
+        input_server
+            .poll(&mut ecs_server, &mut server_registry)
+            .unwrap();
+        input_client
+            .poll(&mut ecs_client, &mut client_registry)
+            .unwrap();
         server_registry
             .query_input(player_entity, &down_query, &InputValue::default())
             .is_some_and(|v| v.button)
@@ -480,14 +559,26 @@ fn ecs_adapters_inputs_and_replication() {
     assert!(first.is_some_and(|v| v.x == 0.0));
     let second = client_registry.query_input(1, &key_event_query, &local(false, 66.0));
     assert!(second.is_some_and(|v| v.x == 0.0));
-    input_client.poll(&mut ecs_client, &mut client_registry).unwrap();
+    input_client
+        .poll(&mut ecs_client, &mut client_registry)
+        .unwrap();
     let mut second_key_event = 0.0;
     assert!(wait_until(|| {
-        input_server.poll(&mut ecs_server, &mut server_registry).unwrap();
-        input_client.poll(&mut ecs_client, &mut client_registry).unwrap();
-        let value = server_registry.query_input(player_entity, &key_event_query, &InputValue::default());
-        if value.is_some_and(|v| v.x == 65.0) {
-            let next = server_registry.query_input(player_entity, &key_event_query, &InputValue::default());
+        input_server
+            .poll(&mut ecs_server, &mut server_registry)
+            .unwrap();
+        input_client
+            .poll(&mut ecs_client, &mut client_registry)
+            .unwrap();
+        let value =
+            server_registry.query_input(player_entity, &key_event_query, &InputValue::default());
+        if value.is_some_and(|v| v.x == 65.0)
+        {
+            let next = server_registry.query_input(
+                player_entity,
+                &key_event_query,
+                &InputValue::default(),
+            );
             second_key_event = next.map_or(0.0, |v| v.x);
             return true;
         }
@@ -499,16 +590,22 @@ fn ecs_adapters_inputs_and_replication() {
     let mut replication_server = EcsReplicationServer::new();
     let mut replication_client = replica_client(&client_counters);
     let initial = vec![
-        EcsEntitySnapshot { id: 100, state: vec![1, 2] },
-        EcsEntitySnapshot { id: 101, state: vec![3] },
+        EcsEntitySnapshot {
+            id:    100,
+            state: vec![1, 2],
+        },
+        EcsEntitySnapshot {
+            id:    101,
+            state: vec![3],
+        },
     ];
-    replication_server.publish(&mut ecs_server, &initial, 1).unwrap();
+    replication_server
+        .publish(&mut ecs_server, &initial, 1)
+        .unwrap();
     wait_until(|| {
         ecs_server.poll(&mut server_registry).unwrap();
         ecs_client
-            .poll(&mut client_registry, |r, e| {
-                replication_client.apply(r, e);
-            })
+            .poll(&mut client_registry, |r, e| { replication_client.apply(r, e); })
             .unwrap();
         replication_client.entity_for(100).is_some() && replication_client.entity_for(101).is_some()
     });
@@ -516,29 +613,42 @@ fn ecs_adapters_inputs_and_replication() {
     assert!(replication_client.entity_for(101).is_some());
     assert_eq!(replication_client.last_server_tick(), 1);
 
-    let updated = vec![EcsEntitySnapshot { id: 100, state: vec![4, 5] }];
-    replication_server.publish(&mut ecs_server, &updated, 2).unwrap();
+    let updated = vec![EcsEntitySnapshot {
+        id:    100,
+        state: vec![4, 5],
+    }];
+    replication_server
+        .publish(&mut ecs_server, &updated, 2)
+        .unwrap();
     let state_of = |client: &EcsReplicationClient, counters: &Counters| {
-        client.entity_for(100).and_then(|e| counters.replica_states.borrow().get(&e).cloned())
+        client
+            .entity_for(100)
+            .and_then(|e| counters.replica_states.borrow().get(&e).cloned())
     };
     wait_until(|| {
         ecs_server.poll(&mut server_registry).unwrap();
         ecs_client
-            .poll(&mut client_registry, |r, e| {
-                replication_client.apply(r, e);
-            })
+            .poll(&mut client_registry, |r, e| { replication_client.apply(r, e); })
             .unwrap();
         replication_client.entity_for(101).is_none()
             && state_of(&replication_client, &client_counters) == Some(vec![4, 5])
     });
     assert!(replication_client.entity_for(101).is_none());
     assert!(replication_client.entity_for(100).is_some());
-    assert_eq!(state_of(&replication_client, &client_counters), Some(vec![4, 5]));
+    assert_eq!(
+        state_of(&replication_client, &client_counters),
+        Some(vec![4, 5])
+    );
     assert_eq!(replication_client.last_server_tick(), 2);
     assert_eq!(client_counters.removed.get(), 1);
 
-    let oversized = vec![EcsEntitySnapshot { id: 102, state: vec![0; MAX_MESSAGE_SIZE - 6] }];
-    let error = replication_server.publish(&mut ecs_server, &oversized, 0).unwrap_err();
+    let oversized = vec![EcsEntitySnapshot {
+        id:    102,
+        state: vec![0; MAX_MESSAGE_SIZE - 6],
+    }];
+    let error = replication_server
+        .publish(&mut ecs_server, &oversized, 0)
+        .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
 
     replication_client.clear(&mut client_registry);
@@ -558,23 +668,24 @@ fn ecs_adapters_inputs_and_replication() {
     assert_eq!(server_counters.spawned.get(), 2);
 
     let mut second_replication = replica_client(&second_counters);
-    replication_server.publish(&mut ecs_server, &updated, 3).unwrap();
+    replication_server
+        .publish(&mut ecs_server, &updated, 3)
+        .unwrap();
     wait_until(|| {
         ecs_server.poll(&mut server_registry).unwrap();
         ecs_client
-            .poll(&mut client_registry, |r, e| {
-                replication_client.apply(r, e);
-            })
+            .poll(&mut client_registry, |r, e| { replication_client.apply(r, e); })
             .unwrap();
         second_client
-            .poll(&mut second_registry, |r, e| {
-                second_replication.apply(r, e);
-            })
+            .poll(&mut second_registry, |r, e| { second_replication.apply(r, e); })
             .unwrap();
         second_replication.entity_for(100).is_some()
     });
     assert!(second_replication.entity_for(100).is_some());
-    assert_eq!(state_of(&second_replication, &second_counters), Some(vec![4, 5]));
+    assert_eq!(
+        state_of(&second_replication, &second_counters),
+        Some(vec![4, 5])
+    );
     assert_eq!(second_replication.last_server_tick(), 3);
 
     ecs_client.disconnect().unwrap();

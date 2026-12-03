@@ -11,88 +11,171 @@ use crate::components::{
     Sprite, Tag, Transform2D, Wall,
 };
 
-pub const GREEN: Color = Color { r: 0, g: 228, b: 48, a: 255 };
-pub const RED: Color = Color { r: 230, g: 41, b: 55, a: 255 };
-pub const GRAY: Color = Color { r: 130, g: 130, b: 130, a: 255 };
+pub const GREEN: Color = Color {
+    r: 0,
+    g: 228,
+    b: 48,
+    a: 255,
+};
+pub const RED: Color = Color {
+    r: 230,
+    g: 41,
+    b: 55,
+    a: 255,
+};
+pub const GRAY: Color = Color {
+    r: 130,
+    g: 130,
+    b: 130,
+    a: 255,
+};
 
 /// Simplified UUID v4: "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx", optionally prefixed by `prefix-`.
-pub fn generate_uuid(prefix: &str) -> String {
+pub fn generate_uuid(prefix: &str) -> String
+{
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut rng = rand::thread_rng();
     let mut u = [b'-'; 36];
-    for (i, c) in u.iter_mut().enumerate() {
-        if matches!(i, 8 | 13 | 18 | 23) {
-            continue;
-        }
+    for (i, c) in u.iter_mut().enumerate()
+    {
+        if matches!(i, 8 | 13 | 18 | 23)
+        { continue; }
         *c = HEX[rng.gen_range(0..16)];
     }
     u[14] = b'4';
     u[19] = HEX[rng.gen_range(8..=11)];
     let u = String::from_utf8(u.to_vec()).expect("ascii");
-    if prefix.is_empty() {
-        u
-    } else {
-        format!("{prefix}-{u}")
-    }
+    if prefix.is_empty()
+    { u }
+    else
+    { format!("{prefix}-{u}") }
 }
 
-pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> Entity {
+pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> Entity
+{
     let e = r.create();
-    r.add(e, Transform2D { x, y, angle: 0.0, z: 0 });
+    r.add(
+        e,
+        Transform2D {
+            x,
+            y,
+            angle: 0.0,
+            z: 0,
+        },
+    );
     r.add(e, Sprite { color: c, w, h });
     r.add(e, Rigidbody::default());
-    r.add(e, Collider { w, h, ..Default::default() });
+    r.add(
+        e,
+        Collider {
+            w,
+            h,
+            ..Default::default()
+        },
+    );
     e
 }
 
-pub fn make_player(r: &mut Registry, x: f32, y: f32) -> Entity {
+pub fn make_player(r: &mut Registry, x: f32, y: f32) -> Entity
+{
     let e = make_body(r, x, y, 32.0, 32.0, GREEN);
-    r.add(e, Tag { uuid: generate_uuid("player") });
+    r.add(
+        e,
+        Tag {
+            uuid: generate_uuid("player"),
+        },
+    );
     r.add(e, Player::default());
     let mut uniforms = BTreeMap::new();
     uniforms.insert("thickness".to_string(), ShaderUniform::Float(3.0));
-    r.add(e, ShaderComponent { name: "outline".to_string(), uniforms });
+    r.add(
+        e,
+        ShaderComponent {
+            name: "outline".to_string(),
+            uniforms,
+        },
+    );
     r.add(e, FogOfWar::default());
     e
 }
 
-pub fn make_enemy(r: &mut Registry, x: f32, y: f32) -> Entity {
+pub fn make_enemy(r: &mut Registry, x: f32, y: f32) -> Entity
+{
     let e = make_body(r, x, y, 32.0, 32.0, RED);
-    r.add(e, Tag { uuid: generate_uuid("enemy") });
+    r.add(
+        e,
+        Tag {
+            uuid: generate_uuid("enemy"),
+        },
+    );
     r.get::<Collider>(e).is_trigger = true;
     r.add(e, Enemy { health: 100 });
     e
 }
 
-pub fn make_wall(r: &mut Registry, x: f32, y: f32, w: f32, h: f32) -> Entity {
+pub fn make_wall(r: &mut Registry, x: f32, y: f32, w: f32, h: f32) -> Entity
+{
     let e = make_body(r, x, y, w, h, GRAY);
-    r.add(e, Tag { uuid: generate_uuid("wall") });
+    r.add(
+        e,
+        Tag {
+            uuid: generate_uuid("wall"),
+        },
+    );
     r.get::<Rigidbody>(e).is_kinematic = true;
     r.add(e, Wall);
     e
 }
 
-pub fn make_camera(r: &mut Registry, x: f32, y: f32, target: Entity) -> Entity {
+pub fn make_camera(r: &mut Registry, x: f32, y: f32, target: Entity) -> Entity
+{
     let e = r.create();
-    r.add(e, Tag { uuid: generate_uuid("camera") });
-    r.add(e, Transform2D { x, y, angle: 0.0, z: 0 });
-    r.add(e, FollowTarget { target, smoothing: 0.0 });
+    r.add(
+        e,
+        Tag {
+            uuid: generate_uuid("camera"),
+        },
+    );
+    r.add(
+        e,
+        Transform2D {
+            x,
+            y,
+            angle: 0.0,
+            z: 0,
+        },
+    );
+    r.add(
+        e,
+        FollowTarget {
+            target,
+            smoothing: 0.0,
+        },
+    );
     e
 }
 
-pub fn make_projectile(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> Entity {
+pub fn make_projectile(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> Entity
+{
     let e = make_body(r, x, y, w, h, c);
-    r.add(e, Tag { uuid: generate_uuid("projectile") });
+    r.add(
+        e,
+        Tag {
+            uuid: generate_uuid("projectile"),
+        },
+    );
     r.get::<Collider>(e).is_trigger = true;
     e
 }
 
 #[cfg(test)]
-mod tests {
+mod tests
+{
     use super::*;
 
     #[test]
-    fn uuid_format() {
+    fn uuid_format()
+    {
         let u = generate_uuid("");
         assert_eq!(u.len(), 36);
         assert_eq!(&u[14..15], "4");

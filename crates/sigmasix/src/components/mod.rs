@@ -5,166 +5,238 @@ use std::collections::BTreeMap;
 use raylib::ffi::{Color, Vector2, Vector3, Vector4};
 use sigma_ecs::{Entity, NULL_ENTITY};
 
-pub const WHITE: Color = Color { r: 255, g: 255, b: 255, a: 255 };
+pub const WHITE: Color = Color {
+    r: 255,
+    g: 255,
+    b: 255,
+    a: 255,
+};
 
 #[derive(Debug, Clone, Default)]
-pub struct Tag {
+pub struct Tag
+{
     pub uuid: String,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Transform2D {
-    pub x: f32,
-    pub y: f32,
+pub struct Transform2D
+{
+    pub x:     f32,
+    pub y:     f32,
     pub angle: f32,
-    pub z: i32,
+    pub z:     i32,
 }
 
 /// Position at the previous physics step.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct PreviousTransform2D {
+pub struct PreviousTransform2D
+{
     pub x: f32,
     pub y: f32,
 }
 
 /// Interpolated position used for rendering.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct RenderTransform2D {
-    pub x: f32,
-    pub y: f32,
+pub struct RenderTransform2D
+{
+    pub x:     f32,
+    pub y:     f32,
     pub angle: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Sprite {
+pub struct Sprite
+{
     pub color: Color,
-    pub w: f32,
-    pub h: f32,
+    pub w:     f32,
+    pub h:     f32,
 }
 
-impl Default for Sprite {
-    fn default() -> Self {
-        Self { color: WHITE, w: 32.0, h: 32.0 }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct Rigidbody {
-    pub vx: f32,
-    pub vy: f32,
-    pub mass: f32,
-    pub gravity_scale: f32,
-    pub drag: f32,
-    pub is_kinematic: bool,
-}
-
-impl Default for Rigidbody {
-    fn default() -> Self {
-        Self { vx: 0.0, vy: 0.0, mass: 1.0, gravity_scale: 0.0, drag: 0.0, is_kinematic: false }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct Collider {
-    pub w: f32,
-    pub h: f32,
-    pub offset_x: f32,
-    pub offset_y: f32,
-    pub is_trigger: bool,
-}
-
-impl Default for Collider {
-    fn default() -> Self {
-        Self { w: 32.0, h: 32.0, offset_x: 0.0, offset_y: 0.0, is_trigger: false }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct Player {
-    pub max_health: i32,
-    pub health: i32,
-    pub speed: f32,
-}
-
-impl Default for Player {
-    fn default() -> Self {
-        Self { max_health: 100, health: 90, speed: 200.0 }
-    }
-}
-
-/// `smoothing == 0` means glued to the target.
-#[derive(Debug, Clone, Copy)]
-pub struct FollowTarget {
-    pub target: Entity,
-    pub smoothing: f32,
-}
-
-impl Default for FollowTarget {
-    fn default() -> Self {
-        Self { target: NULL_ENTITY, smoothing: 0.0 }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct Projectile {
-    pub speed: f32,
-    pub life: f32,
-    pub owner: Entity,
-}
-
-impl Default for Projectile {
-    fn default() -> Self {
-        Self { speed: 400.0, life: 2.0, owner: NULL_ENTITY }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct FogOfWar {
-    pub visibility_radius: f32,
-    pub feather: f32,
-    pub color: Vector4,
-}
-
-impl Default for FogOfWar {
-    fn default() -> Self {
+impl Default for Sprite
+{
+    fn default() -> Self
+    {
         Self {
-            visibility_radius: 250.0,
-            feather: 70.0,
-            color: Vector4 { x: 0.0, y: 0.0, z: 0.0, w: 0.9 },
+            color: WHITE,
+            w:     32.0,
+            h:     32.0,
         }
     }
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum ShaderUniform {
+pub struct Rigidbody
+{
+    pub vx:            f32,
+    pub vy:            f32,
+    pub mass:          f32,
+    pub gravity_scale: f32,
+    pub drag:          f32,
+    pub is_kinematic:  bool,
+}
+
+impl Default for Rigidbody
+{
+    fn default() -> Self
+    {
+        Self {
+            vx:            0.0,
+            vy:            0.0,
+            mass:          1.0,
+            gravity_scale: 0.0,
+            drag:          0.0,
+            is_kinematic:  false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Collider
+{
+    pub w:          f32,
+    pub h:          f32,
+    pub offset_x:   f32,
+    pub offset_y:   f32,
+    pub is_trigger: bool,
+}
+
+impl Default for Collider
+{
+    fn default() -> Self
+    {
+        Self {
+            w:          32.0,
+            h:          32.0,
+            offset_x:   0.0,
+            offset_y:   0.0,
+            is_trigger: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Player
+{
+    pub max_health: i32,
+    pub health:     i32,
+    pub speed:      f32,
+}
+
+impl Default for Player
+{
+    fn default() -> Self
+    {
+        Self {
+            max_health: 100,
+            health:     90,
+            speed:      200.0,
+        }
+    }
+}
+
+/// `smoothing == 0` means glued to the target.
+#[derive(Debug, Clone, Copy)]
+pub struct FollowTarget
+{
+    pub target:    Entity,
+    pub smoothing: f32,
+}
+
+impl Default for FollowTarget
+{
+    fn default() -> Self
+    {
+        Self {
+            target:    NULL_ENTITY,
+            smoothing: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Projectile
+{
+    pub speed: f32,
+    pub life:  f32,
+    pub owner: Entity,
+}
+
+impl Default for Projectile
+{
+    fn default() -> Self
+    {
+        Self {
+            speed: 400.0,
+            life:  2.0,
+            owner: NULL_ENTITY,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FogOfWar
+{
+    pub visibility_radius: f32,
+    pub feather:           f32,
+    pub color:             Vector4,
+}
+
+impl Default for FogOfWar
+{
+    fn default() -> Self
+    {
+        Self {
+            visibility_radius: 250.0,
+            feather:           70.0,
+            color:             Vector4 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                w: 0.9,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ShaderUniform
+{
     Float(f32),
     Vec2(Vector2),
     Vec4(Vector4),
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct ShaderComponent {
-    pub name: String,
+pub struct ShaderComponent
+{
+    pub name:     String,
     pub uniforms: BTreeMap<String, ShaderUniform>,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct ShaderBloodTrail {
+pub struct ShaderBloodTrail
+{
     pub world_position: Vector3,
-    pub intensity: f32,
-    pub seed: f32,
-    pub age: f32,
-    pub direction: Vector2,
+    pub intensity:      f32,
+    pub seed:           f32,
+    pub age:            f32,
+    pub direction:      Vector2,
 }
 
-impl Default for ShaderBloodTrail {
-    fn default() -> Self {
+impl Default for ShaderBloodTrail
+{
+    fn default() -> Self
+    {
         Self {
-            world_position: Vector3 { x: 0.0, y: 0.0, z: 0.0 },
-            intensity: 0.0,
-            seed: 0.0,
-            age: 0.0,
-            direction: Vector2 { x: 0.0, y: 0.0 },
+            world_position: Vector3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            intensity:      0.0,
+            seed:           0.0,
+            age:            0.0,
+            direction:      Vector2 { x: 0.0, y: 0.0 },
         }
     }
 }
@@ -173,31 +245,35 @@ impl Default for ShaderBloodTrail {
 pub struct Wall;
 
 #[derive(Debug, Clone, Copy)]
-pub struct Enemy {
+pub struct Enemy
+{
     pub health: i32,
 }
 
-impl Default for Enemy {
-    fn default() -> Self {
-        Self { health: 100 }
-    }
+impl Default for Enemy
+{
+    fn default() -> Self
+    { Self { health: 100 } }
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Dead {
+pub struct Dead
+{
     pub blood_trail: ShaderBloodTrail,
-    pub target: Entity,
-    pub owner: Entity,
-    pub is_launch: bool,
+    pub target:      Entity,
+    pub owner:       Entity,
+    pub is_launch:   bool,
 }
 
-impl Default for Dead {
-    fn default() -> Self {
+impl Default for Dead
+{
+    fn default() -> Self
+    {
         Self {
             blood_trail: ShaderBloodTrail::default(),
-            target: NULL_ENTITY,
-            owner: NULL_ENTITY,
-            is_launch: false,
+            target:      NULL_ENTITY,
+            owner:       NULL_ENTITY,
+            is_launch:   false,
         }
     }
 }

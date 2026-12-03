@@ -6,63 +6,85 @@ use std::ffi::CString;
 use sigma_yaml::Node;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct SigmaConfigDebug {
+pub struct SigmaConfigDebug
+{
     pub show_fps: bool,
-    pub log_lvl: i32,
+    pub log_lvl:  i32,
 }
 
-impl Default for SigmaConfigDebug {
-    fn default() -> Self {
-        Self { show_fps: false, log_lvl: 7 }
+impl Default for SigmaConfigDebug
+{
+    fn default() -> Self
+    {
+        Self {
+            show_fps: false,
+            log_lvl:  7,
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct SigmaConfigWindow {
-    pub width: i32,
+pub struct SigmaConfigWindow
+{
+    pub width:  i32,
     pub height: i32,
-    pub title: String,
-    pub fps: i32,
+    pub title:  String,
+    pub fps:    i32,
 }
 
-impl Default for SigmaConfigWindow {
-    fn default() -> Self {
-        Self { width: 800, height: 600, title: "Sigmasix".to_string(), fps: 60 }
+impl Default for SigmaConfigWindow
+{
+    fn default() -> Self
+    {
+        Self {
+            width:  800,
+            height: 600,
+            title:  "Sigmasix".to_string(),
+            fps:    60,
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct SigmaConfigAudio {
+pub struct SigmaConfigAudio
+{
     /// 0..100
     pub volume: i32,
 }
 
-impl Default for SigmaConfigAudio {
-    fn default() -> Self {
-        Self { volume: 80 }
-    }
+impl Default for SigmaConfigAudio
+{
+    fn default() -> Self
+    { Self { volume: 80 } }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct SigmaConfig {
-    pub debug: SigmaConfigDebug,
+pub struct SigmaConfig
+{
+    pub debug:  SigmaConfigDebug,
     pub window: SigmaConfigWindow,
-    pub audio: SigmaConfigAudio,
+    pub audio:  SigmaConfigAudio,
 }
 
 #[derive(Debug, Clone)]
-pub struct ConfigFile {
-    pub data: SigmaConfig,
-    pub ok: bool,
+pub struct ConfigFile
+{
+    pub data:  SigmaConfig,
+    pub ok:    bool,
     pub error: String,
 }
 
-impl ConfigFile {
-    pub fn new(path: &str) -> Self {
-        let (doc, ok, error) = match sigma_yaml::load_file(path) {
+impl ConfigFile
+{
+    pub fn new(path: &str) -> Self
+    {
+        let (doc, ok, error) = match sigma_yaml::load_file(path)
+        {
             Ok(doc) => (doc, true, String::new()),
-            Err(e) => {
-                if let Ok(msg) = CString::new(format!("Config: {e}")) {
+            Err(e) =>
+            {
+                if let Ok(msg) = CString::new(format!("Config: {e}"))
+                {
                     unsafe {
                         raylib::ffi::TraceLog(
                             raylib::ffi::TraceLogLevel::LOG_WARNING as i32,
@@ -74,10 +96,15 @@ impl ConfigFile {
                 (Node::default(), false, e)
             }
         };
-        Self { data: Self::from_node(&doc), ok, error }
+        Self {
+            data: Self::from_node(&doc),
+            ok,
+            error,
+        }
     }
 
-    fn from_node(doc: &Node) -> SigmaConfig {
+    fn from_node(doc: &Node) -> SigmaConfig
+    {
         let mut data = SigmaConfig::default();
 
         let w = &doc["Window"];
@@ -98,11 +125,13 @@ impl ConfigFile {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests
+{
     use super::*;
 
     #[test]
-    fn loads_assets_config() {
+    fn loads_assets_config()
+    {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/config.yml");
         let cfg = ConfigFile::new(path);
         assert!(cfg.ok, "{}", cfg.error);
@@ -116,7 +145,8 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_uses_defaults() {
+    fn missing_file_uses_defaults()
+    {
         let cfg = ConfigFile::new("/nonexistent/sigmasix/config.yml");
         assert!(!cfg.ok);
         assert!(!cfg.error.is_empty());
