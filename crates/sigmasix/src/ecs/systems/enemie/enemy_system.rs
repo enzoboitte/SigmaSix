@@ -23,10 +23,6 @@ impl System for EnemySystem
             let width  = 50.0 * (health as f32 / 100.0);
 
             unsafe {
-                // ffi::TraceLog(
-                //     ffi::TraceLogLevel::LOG_TRACE,
-                //     format!("Enemy health: {}", health).as_ptr() as *const i8,
-                // );
                 raylib::ffi::TraceLog(
                     raylib::ffi::TraceLogLevel::LOG_TRACE as i32,
                     c"Enemy health: %d".as_ptr(),
