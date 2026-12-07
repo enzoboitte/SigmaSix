@@ -10,6 +10,7 @@ use crate::components::{
     Collider, Enemy, FogOfWar, FollowTarget, Player, Rigidbody, ShaderComponent, ShaderUniform,
     Sprite, Tag, Transform2D, Wall,
 };
+use crate::render::layers;
 
 pub const GREEN: Color = Color
 {
@@ -54,7 +55,8 @@ pub fn generate_uuid(prefix: &str) -> String
     { format!("{prefix}-{u}") }
 }
 
-pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> Entity
+/// `z`: draw layer (`render::layers`), ignored by collisions.
+pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color, z: i32) -> Entity
 {
     let e = r.create();
     r.add(
@@ -64,7 +66,7 @@ pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> 
             x,
             y,
             angle: 0.0,
-            z: 0,
+            z,
         },
     );
     r.add(e, Sprite { color: c, w, h });
@@ -83,7 +85,7 @@ pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> 
 
 pub fn make_player(r: &mut Registry, x: f32, y: f32) -> Entity
 {
-    let e = make_body(r, x, y, 32.0, 32.0, GREEN);
+    let e = make_body(r, x, y, 32.0, 32.0, GREEN, layers::UNIT);
     r.add(
         e,
         Tag
@@ -108,7 +110,7 @@ pub fn make_player(r: &mut Registry, x: f32, y: f32) -> Entity
 
 pub fn make_enemy(r: &mut Registry, x: f32, y: f32) -> Entity
 {
-    let e = make_body(r, x, y, 32.0, 32.0, RED);
+    let e = make_body(r, x, y, 32.0, 32.0, RED, layers::UNIT);
     r.add(
         e,
         Tag
@@ -123,7 +125,7 @@ pub fn make_enemy(r: &mut Registry, x: f32, y: f32) -> Entity
 
 pub fn make_wall(r: &mut Registry, x: f32, y: f32, w: f32, h: f32) -> Entity
 {
-    let e = make_body(r, x, y, w, h, GRAY);
+    let e = make_body(r, x, y, w, h, GRAY, layers::WALL);
     r.add(
         e,
         Tag
@@ -169,7 +171,7 @@ pub fn make_camera(r: &mut Registry, x: f32, y: f32, target: Entity) -> Entity
 
 pub fn make_projectile(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> Entity
 {
-    let e = make_body(r, x, y, w, h, c);
+    let e = make_body(r, x, y, w, h, c, layers::PROJECTILE);
     r.add(
         e,
         Tag

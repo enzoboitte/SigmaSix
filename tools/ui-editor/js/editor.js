@@ -158,7 +158,9 @@ Window:
     const nodes = [];
     rects.clear();
     rects.set('[]', { x: 0, y: 0, w: W, h: H });
-    const draw = (list, parent, path, inherited) => list.forEach((el, i) => {
+    // Ordre de dessin du jeu : Z croissant (0 par défaut), ordre du fichier à Z égal.
+    const byZ = list => list.map((el, i) => [el, i]).sort((a, b) => (+a[0].Z || 0) - (+b[0].Z || 0));
+    const draw = (list, parent, path, inherited) => byZ(list).forEach(([el, i]) => {
       const p = [...path, i], r = Model.layout(el, parent, state.styles);
       rects.set(key(p), r);
       const own = state.styles[el.Style] || {};
@@ -473,7 +475,7 @@ Window:
     input.addEventListener('focusin', snapshot, { once: true });
     const LABELS = { Anchor: 'Ancre', Position: 'Position', Size: 'Taille', Title: 'Titre', Text: 'Texte', Items: 'Choix', Tint: 'Teinte',
       Value: 'Valeur', Checked: 'Coché', ShowValue: 'Afficher valeur', MaxLength: 'Longueur max', Visible: 'Visible', Enabled: 'Actif', Closable: 'Fermable',
-      TileSize: 'Taille tuile', Image: obj.Type === 'Tilemap' ? 'Tileset' : 'Image' };
+      TileSize: 'Taille tuile', Z: 'Couche (Z)', Image: obj.Type === 'Tilemap' ? 'Tileset' : 'Image' };
     return [h('label', { title: key }, LABELS[key] || key), input];
   }
 
@@ -501,7 +503,7 @@ Window:
   const PROP_GROUPS = [
     ['Disposition', ['Anchor', 'Position', 'Size']],
     ['Contenu', ['Title', 'Text', 'Items', 'Image', 'Tint', 'TileSize', 'Value', 'Min', 'Max', 'Checked', 'ShowValue', 'MaxLength']],
-    ['Apparence', ['Style']],
+    ['Apparence', ['Style', 'Z']],
     ['Code & comportement', ['Id', 'Action', 'Tooltip', 'Visible', 'Enabled', 'Closable']],
   ];
 

@@ -132,7 +132,12 @@ impl SceneCamera
         }
 
         self.active_camera = cam;
-        unsafe { ffi::BeginMode3D(cam) };
+        unsafe {
+            ffi::BeginMode3D(cam);
+            // Every 2D draw gets its own depth from rlgl, reset at each batch flush: with the depth
+            // test on, what shows depended on flushes (shaders...). Order = `render::layers`.
+            ffi::rlDisableDepthTest();
+        }
     }
 
     pub fn end(&self)

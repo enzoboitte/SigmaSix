@@ -43,6 +43,7 @@ use crate::ecs::systems::render::RenderSystem;
 use crate::ecs::systems::wall_shadow::WallShadowSystem;
 use crate::net::{Client, EcsAdapter, Local, NetBackend, Role, Server, DEFAULT_PORT};
 use crate::prefabs::{make_camera, make_enemy, make_player, make_wall};
+use crate::render::layers;
 use crate::scene::camera::SceneCamera;
 
 /// World position of the map's top-left corner: centres the 2560×1792 map on the spawn (400, 300).
@@ -105,11 +106,17 @@ fn draw_frame(
     }
 
     camera.borrow_mut().begin();
-    map.draw_world(MAP_ORIGIN, 1.0);
+    // Order described in `render::layers` (no depth test: later = on top).
+    map.draw_world_layers(MAP_ORIGIN, 1.0, ..layers::BLOOD);
     for sys in each(&s.shaders_bottom)
     { sys.borrow_mut().draw(reg); }
+    map.draw_world_layers(MAP_ORIGIN, 1.0, layers::BLOOD..layers::CORPSE);
     for sys in each(&s.systems)
     { sys.borrow_mut().draw(reg); }
+    map.draw_world_layers(MAP_ORIGIN, 1.0, layers::CORPSE..layers::OVERLAY);
+    for sys in each(&s.systems)
+    { sys.borrow_mut().draw_overlay(reg); }
+    map.draw_world_layers(MAP_ORIGIN, 1.0, layers::OVERLAY..);
     camera.borrow().end();
 
     for sys in each(&s.shaders)

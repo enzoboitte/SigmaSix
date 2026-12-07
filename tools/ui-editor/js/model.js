@@ -67,7 +67,7 @@ const Model = (() => {
   // Propriétés éditables par type : [clé, type de champ]
   function fields(type) {
     // Tilemap = layer plein écran : ni ancre, ni position, ni taille.
-    if (type === 'Tilemap') return [['Id', 'text'], ['Image', 'image'], ['Tint', 'color'], ['TileSize', 'vec2'], ['Visible', 'bool']];
+    if (type === 'Tilemap') return [['Id', 'text'], ['Image', 'image'], ['Tint', 'color'], ['TileSize', 'vec2'], ['Z', 'number'], ['Visible', 'bool']];
     const f = [['Id', 'text'], ['Anchor', 'anchor'], ['Position', 'vec2'], ['Size', 'vec2']];
     if (type === 'Window') f.push(['Title', 'text'], ['Closable', 'bool']);
     else if (!['Image', 'Container', 'Tilemap'].includes(type)) f.push(['Text', 'text']);
@@ -78,7 +78,7 @@ const Model = (() => {
     if (type === 'TextBox') f.push(['MaxLength', 'number']);
     if (type === 'Image' || type === 'Button') f.push(['Image', 'image'], ['Tint', 'color']);
     if (ACTIONS.includes(type)) f.push(['Action', 'text']);
-    f.push(['Style', 'style'], ['Tooltip', 'text'], ['Visible', 'bool'], ['Enabled', 'bool']);
+    f.push(['Style', 'style'], ['Z', 'number'], ['Tooltip', 'text'], ['Visible', 'bool'], ['Enabled', 'bool']);
     return f;
   }
 
@@ -112,7 +112,7 @@ const Model = (() => {
       if (k === 'Children') el.Children = (v || []).map(c => fromNode(c || {}, ''));
       else if (k === 'Position' || k === 'Size' || k === 'TileSize' || k === 'Grid') el[k] = vec(v);
       else if (k === 'Tiles') el.Tiles = parseTiles(v);
-      else if (['Value', 'Min', 'Max', 'MaxLength'].includes(k)) el[k] = num(v);
+      else if (['Value', 'Min', 'Max', 'MaxLength', 'Z'].includes(k)) el[k] = num(v);
       else if (['Closable', 'Checked', 'ShowValue', 'Visible', 'Enabled'].includes(k)) el[k] = /^(true|yes|on|1)$/i.test(String(v));
       else el[k] = v;
     }
@@ -129,6 +129,7 @@ const Model = (() => {
       if ((k === 'Visible' || k === 'Enabled' || k === 'Closable') && v === true) continue;
       if ((k === 'Checked' || k === 'ShowValue') && v === false) continue;
       if (k === 'Anchor' && v === 'TopLeft') continue;
+      if (k === 'Z' && !v) continue;
       if (k === 'Tiles') { const rows = dumpTiles(v); if (rows) node.Tiles = rows; continue; }
       node[k] = v;
     }

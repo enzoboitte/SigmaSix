@@ -75,9 +75,6 @@ impl System for DeadSystem
         let shader = self.shader;
         let white  = self.white;
 
-        // Don't write to the depth buffer to avoid z-fighting with entities at z=0.
-        unsafe { ffi::rlDisableDepthMask() };
-
         for e in r.entities_with::<Dead>()
         {
             let bt   = r.get_untracked::<Dead>(e).blood_trail;
@@ -126,8 +123,6 @@ impl System for DeadSystem
                 ffi::EndShaderMode();
             }
         }
-
-        unsafe { ffi::rlEnableDepthMask() };
     }
 
     fn fixed_update(&mut self, r: &mut Registry, dt: f32)

@@ -14,7 +14,7 @@ pub struct EnemySystem;
 
 impl System for EnemySystem
 {
-    fn draw(&mut self, r: &mut Registry)
+    fn draw_overlay(&mut self, r: &mut Registry)
     {
         for e in r.entities_with::<Enemy>()
         {
@@ -31,8 +31,6 @@ impl System for EnemySystem
             let x   = pos.x - w / 2.0;
             let y   = pos.y - h / 2.0 - BAR_GAP - BAR_HEIGHT;
 
-            // Two non-overlapping rectangles: under the 3D camera, the second of two overlapping
-            // quads at the same z is rejected by the depth test.
             let filled = w * health as f32 / 100.0;
             unsafe {
                 ffi::DrawRectangleV(

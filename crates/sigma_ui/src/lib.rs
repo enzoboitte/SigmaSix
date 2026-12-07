@@ -33,6 +33,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
+use std::ops::RangeBounds;
 use std::os::raw::c_char;
 use std::ptr;
 
@@ -108,6 +109,8 @@ pub struct Element
     pub show_value: bool,
     pub edit:       bool,
     pub tint:       Color,
+    /// Draw order among siblings (`Z:`, default 0): higher = drawn later, on top.
+    pub z:          i32,
     /// Tilemap: size of one tile in the tileset (`Image`), in pixels.
     pub tile_size:  Vector2,
     /// Tilemap: number of columns and rows stored in `tiles` (deduced from "Tiles:").
@@ -149,6 +152,7 @@ impl Default for Element
             grid:       (0, 0),
             tiles:      Vec::new(),
             tint:       WHITE,
+            z:          0,
             buffer:     Vec::new(),
             bounds:     Rectangle
             {
@@ -714,6 +718,7 @@ impl Screen
                         let e = self.parse_element(child, "");
                         self.root.children.push(e);
                     }
+                    self.root.children.sort_by_key(|c| c.z);
                 }
                 _ =>
                 {
@@ -747,6 +752,7 @@ impl Screen
             enabled: n.get("Enabled").as_bool_or(true),
             closable: n.get("Closable").as_bool_or(true),
             show_value: n.get("ShowValue").as_bool(),
+            z: n.get("Z").as_int_or(0) as i32,
             ..Default::default()
         };
         let anchor = n.get("Anchor").as_string_or("TopLeft");
@@ -783,6 +789,8 @@ impl Screen
             let c = self.parse_element(child, "");
             e.children.push(c);
         }
+        // Stable: same Z keeps the file order.
+        e.children.sort_by_key(|c| c.z);
         e
     }
 
@@ -905,6 +913,23 @@ impl Screen
             height: if has_size { r.y } else { sh },
         };
         self.draw_area(area, scale, origin);
+    }
+
+    /// Like [`Self::draw_world`], but only the top-level elements whose `Z` is in `range`: lets the
+    /// game interleave the map with its own drawings.
+    pub fn draw_world_layers(&mut self, origin: Vector2, scale: f32, range: impl RangeBounds<i32>)
+    {
+        let shown: Vec<bool> = self.root.children.iter().map(|c| c.visible).collect();
+        if !shown
+            .iter()
+            .zip(&self.root.children)
+            .any(|(v, c)| *v && range.contains(&c.z))
+        { return; }
+        for c in &mut self.root.children
+        { c.visible &= range.contains(&c.z); }
+        self.draw_world(origin, scale);
+        for (c, v) in self.root.children.iter_mut().zip(shown)
+        { c.visible = v; }
     }
 
     fn draw_area(&mut self, area: Rectangle, scale: f32, offset: Vector2)
@@ -1425,6 +1450,22 @@ mod tests
         assert_eq!(e.grid, (3, 2));
         assert_eq!(e.tile_size.x, 8.0);
         assert_eq!(e.tiles, vec![0, 1, -1, -1, 12, -1]);
+    }
+
+    #[test]
+    fn children_sorted_by_z_stable()
+    {
+        let path = std::env::temp_dir().join("sigma_ui_test_z.yml");
+        std::fs::write(
+            &path,
+            "Elements:\n  - {Type: Label, Id: top, Z: 600}\n  - {Type: Label, Id: a}\n  - {Type: Label, Id: under, Z: -1}\n  - {Type: Label, Id: b}\n",
+        )
+        .unwrap();
+        let mut s = Screen::default();
+        s.load(path.to_str().unwrap()).unwrap();
+        std::fs::remove_file(&path).ok();
+        let ids: Vec<_> = s.root.children.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["under", "a", "b", "top"]);
     }
     #[test]
     fn style_font_is_relative_to_yml()

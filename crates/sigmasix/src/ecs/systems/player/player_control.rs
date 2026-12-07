@@ -12,6 +12,7 @@ use crate::core::input;
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
 use crate::prefabs::{make_projectile, RED};
+use crate::render::layers;
 use crate::scene::camera::SceneCamera;
 
 const YELLOW: Color = Color
@@ -97,7 +98,7 @@ impl System for PlayerControlSystem
                         x:     src.x,
                         y:     src.y,
                         angle: src.angle,
-                        z:     0,
+                        z:     layers::PROJECTILE,
                     },
                 );
                 r.add(
@@ -117,7 +118,7 @@ impl System for PlayerControlSystem
     }
 
     // Aim line towards the mouse, for the player controlled on this machine.
-    fn draw(&mut self, r: &mut Registry)
+    fn draw_overlay(&mut self, r: &mut Registry)
     {
         for e in r.entities_with::<LocalPlayer>()
         {

@@ -437,71 +437,85 @@ Elements:
     Position: [52, -4]
     Size: [152, 136]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0022_Tree1.png
+    Z: 600
   - Type: Image
     Id: Tree41
     Position: [346, -27]
     Size: [140, 131]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0019_Tree4.png
+    Z: 600
   - Type: Image
     Id: Tree21
     Position: [780, 62]
     Size: [104, 106]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0021_Tree2.png
+    Z: 600
   - Type: Image
     Id: Tree61
     Position: [1236, 83]
     Size: [25, 26]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0007_Tree06.png
+    Z: 600
   - Type: Image
     Id: Tree51
     Position: [1962, 3]
     Size: [45, 45]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0008_Tree05.png
+    Z: 600
   - Type: Image
     Id: Tree31
     Position: [2320, -60]
     Size: [161, 145]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0020_Tree3.png
+    Z: 600
   - Type: Image
     Id: Tree71
     Position: [946, 818]
     Size: [29, 28]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0006_Tree07.png
+    Z: 600
   - Type: Image
     Id: Tree22
     Position: [1292, 1003]
     Size: [104, 106]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0021_Tree2.png
+    Z: 600
   - Type: Image
     Id: Tree52
     Position: [842, 1078]
     Size: [45, 45]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0008_Tree05.png
+    Z: 600
   - Type: Image
     Id: Tree12
     Position: [756, 1564]
     Size: [152, 136]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0022_Tree1.png
+    Z: 600
   - Type: Image
     Id: Tree42
     Position: [1082, 1631]
     Size: [140, 131]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0019_Tree4.png
+    Z: 600
   - Type: Image
     Id: Tree62
     Position: [1972, 1587]
     Size: [25, 26]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0007_Tree06.png
+    Z: 600
   - Type: Image
     Id: Tree23
     Position: [2252, 1624]
     Size: [104, 106]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0021_Tree2.png
+    Z: 600
   - Type: Image
     Id: Tree32
     Position: [2384, 1438]
     Size: [161, 145]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0020_Tree3.png
+    Z: 600
   - Type: Image
     Id: Bush11
     Position: [1073, 721]

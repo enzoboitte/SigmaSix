@@ -4,9 +4,11 @@ use sigma_ecs::{Entity, Registry};
 use crate::components::{Dead, ShaderComponent, ShaderUniform, Sprite, Transform2D, WHITE};
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
+use crate::render::layers;
 use crate::render::shader_manager::ShaderManager;
 
-/// Draws `Sprite`s sorted by z (stable order via entity id).
+/// Draws `Sprite`s sorted by layer (`Transform2D::z`, corpses on `layers::CORPSE`), stable via
+/// entity id.
 #[derive(Default)]
 pub struct RenderSystem
 {
@@ -21,8 +23,10 @@ impl System for RenderSystem
         let mut order: Vec<(Entity, i32)> = Vec::new();
         for e in r.entities_with::<Sprite>()
         {
-            if let Some(t) = r.try_get_untracked::<Transform2D>(e)
-            { order.push((e, t.z)); }
+            let Some(z) = r.try_get_untracked::<Transform2D>(e).map(|t| t.z)
+            else
+            { continue; };
+            order.push((e, if r.has::<Dead>(e) { layers::CORPSE } else { z }));
         }
         order.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
 

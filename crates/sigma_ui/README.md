@@ -69,6 +69,7 @@ Ancien format toujours lu : une clé racine par élément (`Window:`, ou `MonNom
 | `Style` | style nommé (hérité par les enfants d'un conteneur) |
 | `Image`, `Tint` | texture relative au `.yml` (Image, ou Button skinné) |
 | `TileSize`, `Tiles` | Tilemap = **layer plein écran** (ignore `Anchor`, `Position`, `Size`) : `Image` = tileset découpé en tuiles de `TileSize` px, `Tiles` = une ligne par rangée d'indices de tuiles (ordre de lecture du tileset), `.` = case vide. Les cases gardent leur taille (× échelle de l'UI) depuis le coin haut-gauche : un écran plus grand en montre plus, un plus petit les rogne. À placer en premier dans `Elements` pour être derrière l'interface |
+| `Z` | ordre de dessin entre frères (défaut 0, tri stable : à `Z` égal, ordre du fichier) ; plus grand = au-dessus. `draw_world_layers(origin, scale, range)` ne dessine que les éléments de premier niveau dont `Z` est dans `range`, pour intercaler la carte avec les dessins du jeu |
 | `Tooltip`, `Visible`, `Enabled`, `Closable` | divers |
 
 ## Thème et styles
