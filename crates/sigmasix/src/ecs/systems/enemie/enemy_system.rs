@@ -23,11 +23,6 @@ impl System for EnemySystem
             let width  = 50.0 * (health as f32 / 100.0);
 
             unsafe {
-                raylib::ffi::TraceLog(
-                    raylib::ffi::TraceLogLevel::LOG_TRACE as i32,
-                    c"Enemy health: %d".as_ptr(),
-                    health as std::ffi::c_int,
-                );
                 // Draw a red rectangle at the position of each enemy for de health bar
                 ffi::DrawRectangle(x as i32 - 25, y as i32 - 40, width as i32, 5, RED);
                 ffi::DrawRectangle(x as i32 - 25, y as i32 - 40, 50, 5, GRAY);

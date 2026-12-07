@@ -1,7 +1,7 @@
 //! Minimal ECS: creates entities and stores components per type.
 
 use std::any::{Any, TypeId};
-use std::cell::Cell;
+use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -79,17 +79,17 @@ impl Drop for ChangeSuppression
 trait Pool
 {
     fn remove(&mut self, e: Entity);
-    fn component(&self, e: Entity) -> Option<&dyn Any>;
+    fn component_mut(&mut self, e: Entity) -> Option<&dyn Any>;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
-impl<T: 'static> Pool for HashMap<Entity, T>
+impl<T: 'static> Pool for HashMap<Entity, RefCell<T>>
 {
     fn remove(&mut self, e: Entity)
     { HashMap::remove(self, &e); }
-    fn component(&self, e: Entity) -> Option<&dyn Any>
-    { self.get(&e).map(|c| c as &dyn Any) }
+    fn component_mut(&mut self, e: Entity) -> Option<&dyn Any>
+    { self.get_mut(&e).map(|c| c.get_mut() as &dyn Any) }
     fn as_any(&self) -> &dyn Any
     { self }
     fn as_any_mut(&mut self) -> &mut dyn Any
@@ -123,7 +123,7 @@ pub struct Registry
     pools:             HashMap<TypeId, Box<dyn Pool>>,
     change_listener:   Option<ChangeListener>,
     input_provider:    Option<InputProvider>,
-    pending:           PendingChanges,
+    pending:           RefCell<PendingChanges>,
     suppression_depth: Rc<Cell<usize>>,
 }
 
@@ -143,7 +143,7 @@ impl Registry
             pools:             HashMap::new(),
             change_listener:   None,
             input_provider:    None,
-            pending:           PendingChanges::default(),
+            pending:           RefCell::default(),
             suppression_depth: Rc::new(Cell::new(0)),
         }
     }
@@ -168,12 +168,13 @@ impl Registry
     pub fn add<T: 'static>(&mut self, e: Entity, component: T) -> &mut T
     {
         self.flush_changes();
-        self.pool_mut::<T>().insert(e, component);
+        self.pool_mut::<T>().insert(e, RefCell::new(component));
         self.mark_changed(e, TypeId::of::<T>());
         self.flush_changes();
         self.pool_mut::<T>()
             .get_mut(&e)
             .expect("component just inserted")
+            .get_mut()
     }
 
     pub fn has<T: 'static>(&mut self, e: Entity) -> bool
@@ -196,22 +197,44 @@ impl Registry
         if !self.pool::<T>().is_some_and(|p| p.contains_key(&e))
         { return None; }
         self.mark_changed(e, TypeId::of::<T>());
-        self.pool_mut::<T>().get_mut(&e)
+        self.pool_mut::<T>().get_mut(&e).map(RefCell::get_mut)
     }
 
-    /// Alias of `get` (marks changed).
-    pub fn get_mut<T: 'static>(&mut self, e: Entity) -> &mut T
-    { self.get::<T>(e) }
+    /// Shared-borrow mutable access (several components can be held at once);
+    /// marks changed. Panics if missing or if the same component is already borrowed.
+    pub fn get_mut<T: 'static>(&self, e: Entity) -> RefMut<'_, T>
+    {
+        self.try_get_mut::<T>(e)
+            .expect("Registry::get_mut: entity has no such component")
+    }
 
-    /// Read access without change tracking. Panics if missing.
-    pub fn get_untracked<T: 'static>(&self, e: Entity) -> &T
+    /// Like `get_mut` but returns `None` if the component is missing.
+    pub fn try_get_mut<T: 'static>(&self, e: Entity) -> Option<RefMut<'_, T>>
+    {
+        let cell = self.pool::<T>()?.get(&e)?;
+        let component = cell
+            .try_borrow_mut()
+            .expect("Registry::get_mut: component already borrowed");
+        self.mark_changed(e, TypeId::of::<T>());
+        Some(component)
+    }
+
+    /// Read access without change tracking. Panics if missing or mutably borrowed.
+    pub fn get_untracked<T: 'static>(&self, e: Entity) -> Ref<'_, T>
     {
         self.try_get_untracked::<T>(e)
             .expect("Registry::get_untracked: entity has no such component")
     }
 
-    pub fn try_get_untracked<T: 'static>(&self, e: Entity) -> Option<&T>
-    { self.pool::<T>().and_then(|p| p.get(&e)) }
+    pub fn try_get_untracked<T: 'static>(&self, e: Entity) -> Option<Ref<'_, T>>
+    {
+        self.pool::<T>()
+            .and_then(|p| p.get(&e))
+            .map(|c| {
+                c.try_borrow()
+                    .expect("Registry::get_untracked: component already mutably borrowed")
+            })
+    }
 
     /// Mutable access without change tracking. Panics if missing.
     pub fn get_untracked_mut<T: 'static>(&mut self, e: Entity) -> &mut T
@@ -219,6 +242,7 @@ impl Registry
         self.pool_mut::<T>()
             .get_mut(&e)
             .expect("Registry::get_untracked_mut: entity has no such component")
+            .get_mut()
     }
 
     /// Calls `f(entity, &mut component)` for each entity owning `T`, marking each as changed.
@@ -230,15 +254,16 @@ impl Registry
         let pool     = self
             .pools
             .entry(type_id)
-            .or_insert_with(|| Box::new(HashMap::<Entity, T>::new()))
+            .or_insert_with(|| Box::new(HashMap::<Entity, RefCell<T>>::new()))
             .as_any_mut()
-            .downcast_mut::<HashMap<Entity, T>>()
+            .downcast_mut::<HashMap<Entity, RefCell<T>>>()
             .expect("pool type mismatch");
+        let pending  = self.pending.get_mut();
         for (&e, c) in pool.iter_mut()
         {
-            f(e, c);
+            f(e, c.get_mut());
             if tracking
-            { self.pending.insert((e, type_id)); }
+            { pending.insert((e, type_id)); }
         }
         self.flush_changes();
     }
@@ -270,12 +295,12 @@ impl Registry
         let Some(listener) = self.change_listener.as_mut()
         else
         { return; };
-        for (entity, type_id) in self.pending.take()
+        for (entity, type_id) in self.pending.get_mut().take()
         {
-            let Some(pool) = self.pools.get(&type_id)
+            let Some(pool) = self.pools.get_mut(&type_id)
             else
             { continue; };
-            if let Some(component) = pool.component(entity)
+            if let Some(component) = pool.component_mut(entity)
             {
                 listener(&Change
                 {
@@ -321,10 +346,10 @@ impl Registry
     fn tracking(&self) -> bool
     { self.suppression_depth.get() == 0 && self.change_listener.is_some() }
 
-    fn mark_changed(&mut self, e: Entity, type_id: TypeId)
+    fn mark_changed(&self, e: Entity, type_id: TypeId)
     {
         if self.tracking()
-        { self.pending.insert((e, type_id)); }
+        { self.pending.borrow_mut().insert((e, type_id)); }
     }
 
     fn notify(&mut self, change: &Change<'_>)
@@ -335,18 +360,18 @@ impl Registry
         { listener(change); }
     }
 
-    fn pool<T: 'static>(&self) -> Option<&HashMap<Entity, T>>
+    fn pool<T: 'static>(&self) -> Option<&HashMap<Entity, RefCell<T>>>
     {
         self.pools
             .get(&TypeId::of::<T>())
             .map(|p| p.as_any().downcast_ref().expect("pool type mismatch"))
     }
 
-    fn pool_mut<T: 'static>(&mut self) -> &mut HashMap<Entity, T>
+    fn pool_mut<T: 'static>(&mut self) -> &mut HashMap<Entity, RefCell<T>>
     {
         self.pools
             .entry(TypeId::of::<T>())
-            .or_insert_with(|| Box::new(HashMap::<Entity, T>::new()))
+            .or_insert_with(|| Box::new(HashMap::<Entity, RefCell<T>>::new()))
             .as_any_mut()
             .downcast_mut()
             .expect("pool type mismatch")
@@ -391,9 +416,9 @@ mod tests
         assert!(reg.has::<Pos>(a));
         assert!(!reg.has::<Vel>(a));
         reg.get::<Pos>(a).0 += 10;
-        assert_eq!(reg.get_untracked::<Pos>(a), &Pos(11));
+        assert_eq!(*reg.get_untracked::<Pos>(a), Pos(11));
         reg.each::<Pos, _>(|_, p| p.0 *= 2);
-        assert_eq!(reg.get_untracked::<Pos>(b), &Pos(4));
+        assert_eq!(*reg.get_untracked::<Pos>(b), Pos(4));
         let mut ids = reg.entities_with::<Pos>();
         ids.sort();
         assert_eq!(ids, vec![a, b]);
@@ -402,6 +427,44 @@ mod tests
         assert!(!reg.has::<Vel>(b));
         assert_eq!(reg.entities_with::<Pos>(), vec![a]);
         assert!(reg.try_get::<Vel>(a).is_none());
+    }
+
+    #[test]
+    fn get_mut_disjoint_borrows()
+    {
+        let mut reg = Registry::new();
+        let log     = listen(&mut reg);
+        let a       = reg.create();
+        let b       = reg.create();
+        reg.add(a, Pos(1));
+        reg.add(b, Pos(2));
+        log.borrow_mut().clear();
+        {
+            let mut pa = reg.get_mut::<Pos>(a);
+            let mut pb = reg.get_mut::<Pos>(b);
+            std::mem::swap(&mut pa.0, &mut pb.0);
+        }
+        assert_eq!(*reg.get_untracked::<Pos>(a), Pos(2));
+        assert!(reg.try_get_mut::<Vel>(a).is_none());
+        reg.flush_changes();
+        assert_eq!(
+            *log.borrow(),
+            vec![
+                (ChangeKind::ComponentChanged, a, Some(2)),
+                (ChangeKind::ComponentChanged, b, Some(1))
+            ]
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "already borrowed")]
+    fn get_mut_same_component_twice_panics()
+    {
+        let mut reg = Registry::new();
+        let a       = reg.create();
+        reg.add(a, Pos(1));
+        let _p1 = reg.get_mut::<Pos>(a);
+        let _p2 = reg.get_mut::<Pos>(a);
     }
 
     #[test]

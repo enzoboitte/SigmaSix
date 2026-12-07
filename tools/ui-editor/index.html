@@ -9,120 +9,145 @@
 <body>
   <header class="toolbar">
     <strong class="brand">SigmaSix <span>UI</span></strong>
+    <details class="menu" id="fileMenu">
+      <summary title="Fichier">Fichier <span class="caret">▾</span></summary>
+      <div class="menu-list">
+        <button data-cmd="new">Nouveau</button>
+        <button data-cmd="open" title="Interface .yml, ou styles.yml (fusionné dans l'interface en cours)">Ouvrir… <kbd>Ctrl O</kbd></button>
+        <hr>
+        <button data-cmd="save">Enregistrer <kbd>Ctrl S</kbd></button>
+        <button data-cmd="saveAs">Enregistrer sous… <kbd>Ctrl ⇧ S</kbd></button>
+        <hr>
+        <button data-cmd="importStyles" title="Fusionne le Theme et les Styles d'un .yml dans l'interface en cours">Importer un styles.yml…</button>
+        <button data-cmd="styles" title="Thème + styles nommés dans un styles.yml séparé">Exporter les styles…</button>
+      </div>
+    </details>
     <span id="fileName" class="file" title="Fichier en cours"></span>
-    <nav class="group">
-      <button data-cmd="new">Nouveau</button>
-      <button data-cmd="open" title="Interface .yml, ou styles.yml (fusionné dans l'interface en cours) — Ctrl+O">Ouvrir…</button>
-      <button data-cmd="save" class="primary" title="Ctrl+S">Enregistrer</button>
-      <button data-cmd="saveAs" title="Ctrl+Maj+S">Enregistrer sous…</button>
-      <button data-cmd="styles" title="Thème + styles nommés dans un styles.yml séparé">Exporter les styles</button>
+    <button data-cmd="save" class="primary" title="Enregistrer — Ctrl+S">Enregistrer</button>
+    <span class="sep"></span>
+    <nav class="seg" aria-label="Édition">
+      <button data-cmd="undo" class="icon" title="Annuler — Ctrl+Z">↶</button>
+      <button data-cmd="duplicate" class="icon" title="Dupliquer — Ctrl+D">⧉</button>
+      <button data-cmd="delete" class="icon danger" title="Supprimer — Suppr">✕</button>
     </nav>
     <span class="spacer"></span>
-    <nav class="group">
-      <button data-cmd="undo" title="Annuler — Ctrl+Z">↶ Annuler</button>
-      <button data-cmd="duplicate" title="Dupliquer — Ctrl+D">⧉ Dupliquer</button>
-      <button data-cmd="delete" title="Supprimer — Suppr">✕ Supprimer</button>
+    <nav class="seg" aria-label="Panneaux">
+      <button data-cmd="toggleLeft" id="btnLeft" class="icon" title="Panneau Ajouter / Calques — [">◧</button>
+      <button data-cmd="toggleRight" id="btnRight" class="icon" title="Panneau Propriétés — ]">◨</button>
     </nav>
     <input type="file" id="open" hidden>
     <input type="file" id="fontFile" accept=".ttf,.otf" hidden>
   </header>
 
-  <main class="layout">
-    <aside class="panel left">
-      <section class="block add">
-        <div class="block-head">
-          <h3>Ajouter</h3>
-          <nav class="tabs small" data-group="add">
+  <main class="layout" id="layout">
+    <aside class="panel left" id="leftPanel">
+      <section class="block add" id="blockAdd">
+        <header class="block-head" data-collapse="blockAdd"><span class="chev">▾</span><h3>Ajouter</h3></header>
+        <div class="block-body">
+          <nav class="tabs seg-tabs" data-group="add">
             <button data-tab="elements" class="on">Éléments</button>
             <button data-tab="images">Images</button>
             <button data-tab="tiles" title="Mode tuiles : layers de tuiles plein écran">Tuiles</button>
           </nav>
-        </div>
-        <div class="target">dans <strong id="target"></strong> <button data-cmd="toRoot" class="small" title="Ajouter directement sur l'écran, sans fenêtre">Écran</button></div>
-        <div class="tab on" data-group="add" id="tab-elements">
-          <div id="palette"></div>
-          <p class="hint">Clique, ou glisse sur l'écran pour placer.</p>
-        </div>
-        <div class="tab" data-group="add" id="tab-images">
-          <div class="asset-bar">
-            <label class="btn" title="Choisis le dossier assets/ du projet (images et polices .ttf/.otf)">Choisir le dossier assets…<input type="file" id="assetDir" webkitdirectory multiple hidden></label>
-            <label class="inline" title="Dossier du .yml dans assets/ (les chemins d'image sont relatifs au .yml)">.yml dans <input id="ymlDir" type="text" value="ui/" size="5"></label>
+          <div class="target">dans <strong id="target"></strong> <button data-cmd="toRoot" class="small" title="Ajouter directement sur l'écran, sans fenêtre">Écran</button></div>
+          <div class="tab on" data-group="add" id="tab-elements">
+            <div id="palette"></div>
+            <p class="hint">Clique, ou glisse sur l'écran pour placer.</p>
           </div>
-          <input id="assetFilter" type="search" placeholder="Filtrer les images…" class="full">
-          <div id="assets" class="assets"><p class="hint">Choisis le dossier assets, puis clique ou glisse une image sur l'écran.</p></div>
-          <datalist id="assetList"></datalist>
-        </div>
-        <div class="tab" data-group="add" id="tab-tiles">
-          <button data-cmd="addTilemap" class="primary full" title="Layer de tuiles : couvre tout l'écran, derrière l'interface">+ Nouveau layer</button>
-          <div id="tilePanel"></div>
+          <div class="tab" data-group="add" id="tab-images">
+            <div class="asset-bar">
+              <label class="btn full" title="Choisis le dossier assets/ du projet (images et polices .ttf/.otf)">Choisir le dossier assets…<input type="file" id="assetDir" webkitdirectory multiple hidden></label>
+              <label class="inline" title="Dossier du .yml dans assets/ (les chemins d'image sont relatifs au .yml)">.yml dans <input id="ymlDir" type="text" value="ui/" size="5"></label>
+            </div>
+            <input id="assetFilter" type="search" placeholder="Filtrer les images…" class="full">
+            <div id="assets" class="assets"><p class="hint">Choisis le dossier assets, puis clique ou glisse une image sur l'écran.</p></div>
+            <datalist id="assetList"></datalist>
+          </div>
+          <div class="tab" data-group="add" id="tab-tiles">
+            <button data-cmd="addTilemap" class="primary full" title="Layer de tuiles : couvre tout l'écran, derrière l'interface">+ Nouveau layer</button>
+            <div id="tilePanel"></div>
+          </div>
         </div>
       </section>
-      <section class="block layers">
-        <div class="block-head"><h3>Calques</h3><span class="hint">glisser pour déplacer</span></div>
-        <ul id="tree" class="tree"></ul>
+      <div class="split" id="leftSplit" title="Glisser pour redimensionner"></div>
+      <section class="block layers" id="blockLayers">
+        <header class="block-head" data-collapse="blockLayers"><span class="chev">▾</span><h3>Calques</h3><span class="hint">glisser pour réordonner</span></header>
+        <div class="block-body"><ul id="tree" class="tree"></ul></div>
       </section>
+      <div class="resizer" data-side="left" title="Glisser pour redimensionner · double-clic pour masquer"></div>
     </aside>
 
     <section class="center">
-      <div class="stage-wrap" id="stageWrap"><div id="stage" class="stage"></div></div>
-      <footer class="stagebar">
-        <label class="inline" title="Pas de la grille de scène, en pixels">Grille <input id="grid" type="number" min="1" value="10" list="gridSizes"></label>
-        <datalist id="gridSizes"><option value="4"><option value="8"><option value="10"><option value="16"><option value="20"><option value="32"><option value="64"></datalist>
-        <label class="inline" title="Afficher le quadrillage par-dessus la scène"><input id="gridShow" type="checkbox" checked> Quadrillage</label>
-        <input id="gridColor" type="color" value="#ffffff" title="Couleur du quadrillage">
-        <input id="gridAlpha" type="range" min="0.02" max="0.6" step="0.02" value="0.1" title="Opacité du quadrillage">
-        <label class="inline" title="Aimanter positions et tailles à la grille (Maj+flèches : déplacer d'un pas)"><input id="gridSnap" type="checkbox" checked> Aimanter</label>
-        <span class="spacer"></span>
-        <button data-cmd="zoomOut" title="Zoom arrière">−</button>
-        <input id="zoom" type="range" min="0.25" max="2" step="0.05" value="1">
-        <button data-cmd="zoomIn" title="Zoom avant">+</button>
-        <span id="zoomLabel" class="zoom-label">100%</span>
-        <button data-cmd="zoomFit">Ajuster</button>
-      </footer>
+      <div class="stage-wrap" id="stageWrap" title="">
+        <div id="stage" class="stage"></div>
+        <div id="gridOverlay" class="grid-overlay"></div>
+        <button class="reopen left" data-cmd="toggleLeft" title="Afficher le panneau — [">›</button>
+        <button class="reopen right" data-cmd="toggleRight" title="Afficher le panneau — ]">‹</button>
+        <div class="hud hud-left"><span id="cursorPos" class="coords"></span><span class="hint">Glisser le vide / Espace / molette : déplacer · Ctrl+molette : zoom</span></div>
+        <div class="hud hud-right">
+          <details class="menu up" id="gridMenu">
+            <summary title="Réglages de la grille">▦ Grille <span class="caret">▴</span></summary>
+            <div class="menu-list props-pop">
+              <label class="inline" title="Pas de la grille de scène, en pixels">Pas <input id="grid" type="number" min="1" value="10" list="gridSizes"></label>
+              <datalist id="gridSizes"><option value="4"><option value="8"><option value="10"><option value="16"><option value="20"><option value="32"><option value="64"></datalist>
+              <label class="inline" title="Afficher le quadrillage infini"><input id="gridShow" type="checkbox" checked> Quadrillage</label>
+              <label class="inline">Couleur <input id="gridColor" type="color" value="#ffffff"></label>
+              <label class="inline">Opacité <input id="gridAlpha" type="range" min="0.02" max="0.6" step="0.02" value="0.1"></label>
+              <label class="inline" title="Aimanter positions et tailles à la grille (Maj+flèches : déplacer d'un pas)"><input id="gridSnap" type="checkbox" checked> Aimanter</label>
+            </div>
+          </details>
+          <span class="sep"></span>
+          <button data-cmd="zoomOut" class="icon" title="Zoom arrière — Ctrl+−">−</button>
+          <button data-cmd="zoom100" id="zoomLabel" class="zoom-label" title="Revenir à 100 %">100%</button>
+          <button data-cmd="zoomIn" class="icon" title="Zoom avant — Ctrl++">+</button>
+          <button data-cmd="zoomFit" title="Ajuster l'écran à la vue — Maj+1">Ajuster</button>
+        </div>
+      </div>
     </section>
 
-    <aside class="panel right">
+    <aside class="panel right" id="rightPanel">
+      <div class="resizer" data-side="right" title="Glisser pour redimensionner · double-clic pour masquer"></div>
       <nav class="tabs" data-group="right">
         <button data-tab="props" class="on">Propriétés</button>
         <button data-tab="theme">Thème</button>
         <button data-tab="styles">Styles</button>
         <button data-tab="yaml">YAML</button>
       </nav>
-      <div class="tab on" data-group="right" id="tab-props">
-        <div id="screenProps">
-          <div class="type-head"><strong>Écran</strong><span class="hint">rien de sélectionné</span></div>
-          <h4>Résolution de référence</h4>
-          <div class="props">
-            <label>Taille</label><div class="row"><input id="sw" type="number" min="1"><input id="sh" type="number" min="1"></div>
-            <label>Échelle</label><select id="scale"><option>None</option><option>Fit</option><option>Expand</option></select>
+      <div class="panel-body">
+        <div class="tab on" data-group="right" id="tab-props">
+          <div id="screenProps">
+            <div class="type-head"><span class="type-icon">▭</span><strong>Écran</strong><span class="hint">rien de sélectionné</span></div>
+            <h4>Résolution de référence</h4>
+            <div class="props">
+              <label>Taille</label><div class="row"><input id="sw" type="number" min="1"><input id="sh" type="number" min="1"></div>
+              <label>Échelle</label><select id="scale"><option>None</option><option>Fit</option><option>Expand</option></select>
+            </div>
+            <p class="hint">Fit : garde les proportions (bandes noires). Expand : étend la zone. None : pixels réels.</p>
           </div>
-          <p class="hint">Fit : garde les proportions (bandes noires). Expand : étend la zone. None : pixels réels.</p>
+          <div id="props"></div>
         </div>
-        <div id="props"></div>
-      </div>
-      <div class="tab" data-group="right" id="tab-theme">
-        <button data-cmd="importStyles" class="import" title="Fusionne le Theme et les Styles d'un .yml dans l'interface en cours (ou glisse le fichier ici)">Importer un styles.yml…</button>
-        <p class="hint"><b>Default</b> s'applique à tous les composants ; un composant ne surcharge que ce que tu changes. Valeurs en pointillé/grisées = héritées.</p>
-        <div id="themeChips" class="chips"></div>
-        <div id="themeProps"></div>
-      </div>
-      <div class="tab" data-group="right" id="tab-styles">
-        <button data-cmd="importStyles" class="import" title="Fusionne le Theme et les Styles d'un .yml dans l'interface en cours (ou glisse le fichier ici)">Importer un styles.yml…</button>
-        <p class="hint">Style nommé : appliqué via la propriété <b>Style</b> d'un élément (et hérité par ses enfants).</p>
-        <div class="style-bar">
-          <select id="styleList"></select>
-          <button data-cmd="addStyle" title="Nouveau style">+</button>
-          <button data-cmd="delStyle" title="Supprimer le style">−</button>
+        <div class="tab" data-group="right" id="tab-theme">
+          <p class="hint"><b>Default</b> s'applique à tous les composants ; un composant ne surcharge que ce que tu changes. Valeurs en pointillé/grisées = héritées. Glisse un styles.yml ici pour l'importer.</p>
+          <div id="themeChips" class="chips"></div>
+          <div id="themeProps"></div>
         </div>
-        <div id="styleProps"></div>
+        <div class="tab" data-group="right" id="tab-styles">
+          <p class="hint">Style nommé : appliqué via la propriété <b>Style</b> d'un élément (et hérité par ses enfants).</p>
+          <div class="style-bar">
+            <select id="styleList"></select>
+            <button data-cmd="addStyle" class="icon" title="Nouveau style">+</button>
+            <button data-cmd="delStyle" class="icon" title="Supprimer le style">−</button>
+          </div>
+          <div id="styleProps"></div>
+        </div>
+        <div class="tab" data-group="right" id="tab-yaml">
+          <button data-cmd="applyYaml" class="full">Appliquer le YAML</button>
+          <textarea id="yaml" spellcheck="false"></textarea>
+        </div>
       </div>
-      <div class="tab" data-group="right" id="tab-yaml">
-        <button data-cmd="applyYaml">Appliquer le YAML</button>
-        <textarea id="yaml" spellcheck="false"></textarea>
-      </div>
-      <p id="status" class="status"></p>
     </aside>
   </main>
+  <p id="status" class="status"></p>
 
   <script src="js/yaml.js"></script>
   <script src="js/model.js"></script>

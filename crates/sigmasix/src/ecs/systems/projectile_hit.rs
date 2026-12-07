@@ -82,8 +82,8 @@ impl System for ProjectileHitSystem
 
                 if health <= 0
                 {
-                    let t_target = *r.get::<Transform2D>(target);
-                    let t_owner  = *r.get::<Transform2D>(owner);
+                    let t_target = r.get_mut::<Transform2D>(target);
+                    let t_owner  = r.get_mut::<Transform2D>(owner);
 
                     let mut dead = Dead::default();
                     dead.blood_trail.world_position = Vector3
@@ -107,8 +107,10 @@ impl System for ProjectileHitSystem
                     );
                     dead.owner  = owner;
                     dead.target = target;
+                    drop(t_target);
+                    drop(t_owner);
 
-                    self.camera.borrow_mut().add_shake(1.5);
+                    self.camera.borrow_mut().add_shake(1.);
 
                     // The DeadSystem destroys the enemy after the blood trail animation.
                     r.add::<Dead>(target, dead);

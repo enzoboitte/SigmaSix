@@ -1248,7 +1248,7 @@ mod tests
         let mut target = Registry::new();
         let t          = target.create();
         assert!(serializer.apply(&mut target, t, &snapshots[0].state));
-        assert_eq!(target.get_untracked::<Pos>(t), &Pos(42));
+        assert_eq!(*target.get_untracked::<Pos>(t), Pos(42));
         assert!(!serializer.apply(&mut target, t, &[2, 0]));
     }
 
@@ -1356,7 +1356,7 @@ mod tests
             sleep(Duration::from_millis(5));
         }
         let entity = replicated.expect("entity replicated");
-        assert_eq!(client_registry.get_untracked::<Pos>(entity), &Pos(7));
+        assert_eq!(*client_registry.get_untracked::<Pos>(entity), Pos(7));
         assert!(jumped, "server received client input");
     }
 }

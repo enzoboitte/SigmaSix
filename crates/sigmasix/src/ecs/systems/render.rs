@@ -34,7 +34,7 @@ impl System for RenderSystem
             t.x       = pos.x;
             t.y       = pos.y;
             if let Some(sc) = r.try_get_untracked::<ShaderComponent>(e)
-            { self.draw_with_shader(sc, &t, &s); }
+            { self.draw_with_shader(&sc, &t, &s); }
             else
             {
                 unsafe {
