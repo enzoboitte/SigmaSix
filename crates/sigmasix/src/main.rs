@@ -67,6 +67,7 @@ fn draw_frame(
     camera: &Rc<RefCell<SceneCamera>>,
     s: &Systems,
     pause: &mut Screen,
+    map: &mut Screen,
     cfg: &SigmaConfig,
 )
 {
@@ -80,7 +81,9 @@ fn draw_frame(
             a: 255,
         });
     }
+    
     camera.borrow_mut().begin();
+    map.draw();
     for sys in &s.shaders_bottom
     { sys.borrow_mut().draw(reg); }
     for sys in &s.systems
@@ -110,6 +113,7 @@ fn update_loop(
     camera: &Rc<RefCell<SceneCamera>>,
     cam: Entity,
     pause: &mut Screen,
+    map: &mut Screen, 
     cfg: &SigmaConfig,
     step: f32,
     acc: &mut f32,
@@ -148,7 +152,7 @@ fn update_loop(
     }
 
     // Draw
-    draw_frame(reg, camera, s, pause, cfg);
+    draw_frame(reg, camera, s, pause, map, cfg);
 }
 
 fn main()
@@ -172,6 +176,8 @@ fn main()
     let mut pause = Screen::new("assets/ui/pause_menu.yml");
     pause.set_value("volume", cfg.audio.volume as f32);
     pause.visible = false;
+    
+    let mut map = Screen::new("assets/ui/combat_map.yml");
 
     // Callbacks can't borrow `pause`, so they raise flags handled after draw.
     let quit   = Rc::new(Cell::new(false));
@@ -254,6 +260,7 @@ fn main()
             &camera,
             cam,
             &mut pause,
+            &mut map,
             cfg,
             step,
             &mut acc,

@@ -1,0 +1,501 @@
+# Carte de combat de test (générée) : 7 layers de tuiles 64 px + bâtiments, véhicules, soldats, arbres.
+# Ouvre-la dans tools/ui-editor, puis choisis le dossier assets/ (onglet Images) pour voir les sprites.
+Screen:
+  Size: [1920, 1280]
+  Scale: Fit
+Elements:
+  - Type: Tilemap
+    Id: Sol
+    Image: ../tds-modern-tilesets-environment/PNG/Tiles/Tiles.png
+    TileSize: [64, 64]
+    Tiles:
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+      - 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+  - Type: Tilemap
+    Id: Terre
+    Image: ../tds-modern-tilesets-environment/PNG/Tiles/_0001_DirtTiles.png
+    TileSize: [64, 64]
+    Tiles:
+      - . 5 16 11 12 8 18 18 16 6 9
+      - . 5 11 17 16 16 13 7 8 13 9
+      - . 15 8 13 6 7 8 18 11 8 9
+      - . 15 16 18 18 17 8 17 7 17 14
+      - . 10 17 17 6 18 13 16 11 12 19
+      - . 20 23 22 21 22 21 22 22 22 24
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - . . . . . . . . . . . . . . . . . 0 1 3 1 1 3 2 1 3 3 2 3 2
+      - . . . . . . . . . . . . . . . . . 15 7 18 8 13 16 13 17 13 17 13 6 7
+      - . . . . . . . . . . . . . . . . . 5 17 18 6 12 11 16 12 13 11 11 12 7
+      - . . . . . . . . . . . . . . . . . 10 8 13 12 12 18 13 7 11 13 16 16 11
+  - Type: Tilemap
+    Id: Sable
+    Image: ../tds-modern-tilesets-environment/PNG/Tiles/_0002_SandTiles.png
+    TileSize: [64, 64]
+    Tiles:
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - 2 3 2 3 1 1 2 1 3 1 1 2 2 1 3 3 3 3 3 3 1 3 2 3 3 1 1 1 1 1
+      - 7 16 6 16 13 13 17 11 8 16 17 6 11 6 12 13 7 6 7 6 18 17 18 17 12 12 12 17 13 18
+      - 17 13 17 7 18 18 16 8 8 17 17 13 13 8 12 7 8 17 18 6 16 7 8 16 8 16 7 8 13 6
+      - 18 12 18 17 6 11 11 7 13 8 8 13 13 8 13 13 18 18 8 6 18 6 8 18 6 7 11 7 6 6
+      - 12 18 13 12 18 18 13 6 17 12 12 6 7 11 11 6 18 8 7 18 8 7 11 8 16 18 7 6 18 17
+      - 23 23 23 23 23 23 21 23 21 23 21 23 22 23 22 23 23 21 21 21 21 22 23 22 23 23 23 21 22 22
+  - Type: Tilemap
+    Id: Eau
+    Image: ../tds-modern-tilesets-environment/PNG/Tiles/_0000_WTiles.png
+    TileSize: [64, 64]
+    Tiles:
+      - .
+      - . . . . . . . . . . . . . . . . . . . . . 0 2 3 2 2 3 4
+      - . . . . . . . . . . . . . . . . . . . . . 10 12 6 8 13 11 14
+      - . . . . . . . . . . . . . . . . . . . . . 10 7 17 6 12 8 9
+      - . . . . . . . . . . . . . . . . . . . . . 20 23 23 23 23 23 24
+      - .
+      - .
+      - 2 2 3 2 2 2 1 3 3 1 1 2 2 3 2 1 2 2 2 2 1 1 1 2 2 3 2 2 2 2
+      - 6 7 11 12 11 16 6 7 7 13 17 18 7 18 13 8 6 8 18 11 13 8 17 16 8 12 18 8 18 17
+      - 7 12 8 13 8 17 11 7 11 13 16 7 11 6 12 12 12 13 17 18 12 11 6 16 7 6 8 7 16 18
+      - 23 23 21 21 21 23 22 21 22 23 23 23 21 21 22 23 21 21 22 23 23 22 21 23 23 22 23 21 23 21
+  - Type: Tilemap
+    Id: Routes
+    Image: ../tds-modern-tilesets-environment/PNG/Tiles/_0004_RoadTiles.png
+    TileSize: [64, 64]
+    Tiles:
+      - . . . . . . . . . . . . 10 11 13 14
+      - . . . . . . . . . . . . 10 11 13 14
+      - . . . . . . . . . . . . 10 11 13 14
+      - . . . . . . . . . . . . 10 11 13 14
+      - . . . . . . . . . . . . 10 11 13 14
+      - . . . . . . . . . . . . 10 11 13 14
+      - . . . . . . . . . . . . 10 11 13 14
+      - .
+      - .
+      - .
+      - .
+      - . . . . . . . . . . . . 10 11 13 14
+      - 2 2 2 2 2 2 2 2 2 2 2 2 10 11 13 14 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+      - 7 7 7 7 7 7 7 7 7 7 7 7 7 12 12 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7
+      - 17 17 17 17 17 17 17 17 17 17 17 17 17 12 12 17 17 17 17 17 17 17 17 17 17 17 17 17 17 17
+      - 22 22 22 22 22 22 22 22 22 22 22 22 10 11 13 14 22 22 22 22 22 22 22 22 22 22 22 22 22 22
+      - . . . . . . . . . . . . 10 11 13 14
+      - . . . . . . . . . . . . 10 11 13 14
+      - . . . . . . . . . . . . 10 11 13 14
+      - . . . . . . . . . . . . 10 11 13 14
+  - Type: Tilemap
+    Id: Fissures
+    Image: ../tds-modern-tilesets-environment/PNG/Tiles/_0005_RoadDecals.png
+    TileSize: [64, 64]
+    Tiles:
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - . . . . . . . . . . . . . 6 13
+      - . . . . . . . . . . . . . 17 8
+  - Type: Tilemap
+    Id: Pont
+    Image: ../tds-modern-tilesets-environment/PNG/Tiles/BridgeTiles.png
+    TileSize: [64, 64]
+    Tiles:
+      - .
+      - .
+      - .
+      - .
+      - .
+      - .
+      - . . . . . . . . . . . . . 0 0
+      - . . . . . . . . . . . . . 1 1
+      - . . . . . . . . . . . . . 1 1
+      - . . . . . . . . . . . . . 1 1
+      - . . . . . . . . . . . . . 1 1
+      - . . . . . . . . . . . . . 2 2
+  - Type: Image
+    Id: House21
+    Position: [120, 70]
+    Size: [263, 139]
+    Image: ../tds-modern-tilesets-environment/PNG/House/TDS04_House02.png
+  - Type: Image
+    Id: House11
+    Position: [470, 40]
+    Size: [132, 132]
+    Image: ../tds-modern-tilesets-environment/PNG/House/TDS04_0000_House01.png
+  - Type: Image
+    Id: House12
+    Position: [450, 230]
+    Size: [132, 132]
+    Image: ../tds-modern-tilesets-environment/PNG/House/TDS04_0000_House01.png
+  - Type: Image
+    Id: Box11
+    Position: [410, 90]
+    Size: [30, 31]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0018_Box1.png
+  - Type: Image
+    Id: Box1m1
+    Position: [440, 100]
+    Size: [19, 19]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0017_Box1-mini.png
+  - Type: Image
+    Id: Barrel1
+    Position: [610, 210]
+    Size: [20, 20]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0016_Barrel.png
+  - Type: Image
+    Id: Oil1
+    Position: [630, 230]
+    Size: [20, 20]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0015_Barrel-oil.png
+  - Type: Image
+    Id: Box21
+    Position: [300, 240]
+    Size: [30, 31]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0013_Box-02.png
+  - Type: Image
+    Id: Box2m1
+    Position: [334, 250]
+    Size: [19, 19]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0014_Box-02-mini.png
+  - Type: Image
+    Id: Sandbags1
+    Position: [790, 330]
+    Size: [85, 23]
+    Image: ../tds-modern-tilesets-environment/PNG/SandBag/TDS04_0002_Sandbags.png
+  - Type: Image
+    Id: Sandbags2
+    Position: [960, 330]
+    Size: [85, 23]
+    Image: ../tds-modern-tilesets-environment/PNG/SandBag/TDS04_0002_Sandbags.png
+  - Type: Image
+    Id: Tower1
+    Position: [1030, 210]
+    Size: [72, 72]
+    Image: ../tds-modern-tilesets-environment/PNG/WatchTower/TDS04_0009_WatchTower.png
+  - Type: Image
+    Id: AmmoBox1
+    Position: [1110, 300]
+    Size: [32, 32]
+    Image: ../tds-modern-hero-weapons-and-props/Props/Ammo/Ammo Box.png
+  - Type: Image
+    Id: HpBox1
+    Position: [1140, 330]
+    Size: [32, 32]
+    Image: ../tds-modern-hero-weapons-and-props/Props/HP/HP Box.png
+  - Type: Image
+    Id: Rock11
+    Position: [1180, 380]
+    Size: [31, 38]
+    Image: ../tds-modern-tilesets-environment/PNG/Rocks/TDS04_0005_Rock01.png
+  - Type: Image
+    Id: Rock21
+    Position: [620, 340]
+    Size: [48, 62]
+    Image: ../tds-modern-tilesets-environment/PNG/Rocks/TDS04_0004_Rock02.png
+  - Type: Image
+    Id: Rock31
+    Position: [40, 370]
+    Size: [56, 64]
+    Image: ../tds-modern-tilesets-environment/PNG/Rocks/TDS04_0003_Rock03.png
+  - Type: Image
+    Id: Sandbags3
+    Position: [1180, 1040]
+    Size: [85, 23]
+    Image: ../tds-modern-tilesets-environment/PNG/SandBag/TDS04_0002_Sandbags.png
+  - Type: Image
+    Id: Sandbags4
+    Position: [1180, 1240]
+    Size: [85, 23]
+    Image: ../tds-modern-tilesets-environment/PNG/SandBag/TDS04_0002_Sandbags.png
+  - Type: Image
+    Id: Tower2
+    Position: [1820, 1050]
+    Size: [72, 72]
+    Image: ../tds-modern-tilesets-environment/PNG/WatchTower/TDS04_0009_WatchTower.png
+  - Type: Image
+    Id: Box12
+    Position: [1700, 1230]
+    Size: [30, 31]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0018_Box1.png
+  - Type: Image
+    Id: Box22
+    Position: [1735, 1232]
+    Size: [30, 31]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0013_Box-02.png
+  - Type: Image
+    Id: Barrel2
+    Position: [1770, 1240]
+    Size: [20, 20]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0016_Barrel.png
+  - Type: Image
+    Id: Oil2
+    Position: [1792, 1240]
+    Size: [20, 20]
+    Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0015_Barrel-oil.png
+  - Type: Image
+    Id: ArmyBox1
+    Position: [1650, 1060]
+    Size: [32, 32]
+    Image: ../tds-modern-hero-weapons-and-props/Props/Ammo/Army Box.png
+  - Type: Image
+    Id: Rock22
+    Position: [1300, 720]
+    Size: [48, 62]
+    Image: ../tds-modern-tilesets-environment/PNG/Rocks/TDS04_0004_Rock02.png
+  - Type: Image
+    Id: Rock12
+    Position: [1600, 712]
+    Size: [31, 38]
+    Image: ../tds-modern-tilesets-environment/PNG/Rocks/TDS04_0005_Rock01.png
+  - Type: Image
+    Id: Rock32
+    Position: [300, 715]
+    Size: [56, 64]
+    Image: ../tds-modern-tilesets-environment/PNG/Rocks/TDS04_0003_Rock03.png
+  - Type: Image
+    Id: Panzer_Base
+    Position: [832, 150]
+    Size: [128, 128]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Panzer/PanzerBase.png
+  - Type: Image
+    Id: Panzer_Tower
+    Position: [832, 150]
+    Size: [128, 128]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Panzer/PanzerTower.png
+  - Type: Image
+    Id: Humvee_Allie
+    Position: [832, 10]
+    Size: [128, 128]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Humvee/Humvee2.png
+  - Type: Image
+    Id: BTR_Base
+    Position: [896, 1100]
+    Size: [128, 128]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/BTR/BTR_Base.png
+  - Type: Image
+    Id: BTR_Tower
+    Position: [896, 1100]
+    Size: [128, 128]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/BTR/BTR_Tower.png
+  - Type: Image
+    Id: ACS_Base
+    Position: [1290, 1070]
+    Size: [192, 192]
+    Image: ../tds-modern-soldiers-and-vehicles-sprites-2/ACS/Source/ACS_Base.png
+  - Type: Image
+    Id: ACS_Tower
+    Position: [1290, 1070]
+    Size: [192, 192]
+    Image: ../tds-modern-soldiers-and-vehicles-sprites-2/ACS/Source/ACS_Tower.png
+  - Type: Image
+    Id: Humvee_Ennemi
+    Position: [1500, 1090]
+    Size: [128, 128]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Humvee/Humvee3.png
+  - Type: Image
+    Id: Humvee_Epave
+    Position: [1640, 1090]
+    Size: [128, 128]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Humvee/Humvee.png
+  - Type: Image
+    Id: Hero
+    Position: [900, 300]
+    Size: [64, 64]
+    Image: ../tds-modern-hero-weapons-and-props/Hero_Rifle/Hero_Rifle.png
+  - Type: Image
+    Id: Soldier1
+    Position: [800, 280]
+    Size: [64, 64]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Soldier/Soldier.png
+  - Type: Image
+    Id: Soldier2
+    Position: [1000, 290]
+    Size: [64, 64]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Soldier/Soldier.png
+  - Type: Image
+    Id: Soldier21
+    Position: [1060, 260]
+    Size: [96, 96]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Soldier 02/Soldier02.png
+  - Type: Image
+    Id: Gunner1
+    Position: [700, 150]
+    Size: [96, 96]
+    Image: ../tds-modern-soldiers-and-vehicles-sprites-2/Gunner/Gunner.png
+  - Type: Image
+    Id: Gunner2
+    Position: [1220, 960]
+    Size: [96, 96]
+    Image: ../tds-modern-soldiers-and-vehicles-sprites-2/Gunner/Gunner.png
+  - Type: Image
+    Id: Sniper1
+    Position: [1860, 1000]
+    Size: [96, 96]
+    Image: ../tds-modern-soldiers-and-vehicles-sprites-2/Sniper/Base.png
+  - Type: Image
+    Id: Soldier3
+    Position: [1400, 1000]
+    Size: [64, 64]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Soldier/Soldier.png
+  - Type: Image
+    Id: Soldier22
+    Position: [1560, 990]
+    Size: [96, 96]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Soldier 02/Soldier02.png
+  - Type: Image
+    Id: Soldier4
+    Position: [1250, 1180]
+    Size: [64, 64]
+    Image: ../tds-pixel-art-modern-soldiers-and-vehicles-sprites/Soldier/Soldier.png
+  - Type: Image
+    Id: Tree11
+    Position: [-40, 1060]
+    Size: [152, 136]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0022_Tree1.png
+  - Type: Image
+    Id: Tree31
+    Position: [130, 1110]
+    Size: [161, 145]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0020_Tree3.png
+  - Type: Image
+    Id: Tree41
+    Position: [330, 1070]
+    Size: [140, 131]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0019_Tree4.png
+  - Type: Image
+    Id: Tree21
+    Position: [520, 1130]
+    Size: [104, 106]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0021_Tree2.png
+  - Type: Image
+    Id: Tree51
+    Position: [640, 1060]
+    Size: [45, 45]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0008_Tree05.png
+  - Type: Image
+    Id: Tree61
+    Position: [600, 1210]
+    Size: [25, 26]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0007_Tree06.png
+  - Type: Image
+    Id: Tree22
+    Position: [1200, 20]
+    Size: [104, 106]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0021_Tree2.png
+  - Type: Image
+    Id: Tree42
+    Position: [1810, -30]
+    Size: [140, 131]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0019_Tree4.png
+  - Type: Image
+    Id: Tree71
+    Position: [1340, 340]
+    Size: [29, 28]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0006_Tree07.png
+  - Type: Image
+    Id: Tree52
+    Position: [1820, 330]
+    Size: [45, 45]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0008_Tree05.png
+  - Type: Image
+    Id: Tree12
+    Position: [1560, 290]
+    Size: [152, 136]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0022_Tree1.png
+  - Type: Image
+    Id: Tree62
+    Position: [20, 10]
+    Size: [25, 26]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0007_Tree06.png
+  - Type: Image
+    Id: Tree72
+    Position: [60, 260]
+    Size: [29, 28]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0006_Tree07.png
+  - Type: Image
+    Id: Tree32
+    Position: [1220, 170]
+    Size: [161, 145]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0020_Tree3.png
+  - Type: Image
+    Id: Bush21
+    Position: [700, 1000]
+    Size: [66, 28]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0011_Bush-02.png
+  - Type: Image
+    Id: Bush11
+    Position: [1060, 690]
+    Size: [31, 30]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0012_Bush-01.png
+  - Type: Image
+    Id: Bush31
+    Position: [1100, 1000]
+    Size: [44, 34]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0010_Bush-03.png
+  - Type: Image
+    Id: Bush22
+    Position: [1700, 1000]
+    Size: [66, 28]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0011_Bush-02.png
+  - Type: Image
+    Id: Bush12
+    Position: [380, 330]
+    Size: [31, 30]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0012_Bush-01.png
+  - Type: Image
+    Id: Bush32
+    Position: [1460, 760]
+    Size: [44, 34]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0010_Bush-03.png
+  - Type: Image
+    Id: Helicoptere
+    Position: [250, 420]
+    Size: [288, 288]
+    Image: ../tds-modern-soldiers-and-vehicles-sprites-2/Helicopter/Source/Helicopter_Source.png
+  - Type: Image
+    Id: Bombardier
+    Position: [1420, 520]
+    Size: [288, 192]
+    Image: ../tds-modern-soldiers-and-vehicles-sprites-2/Bomber/Bomber_Source.png
+  - Type: Image
+    Id: Chasseur
+    Position: [1600, -40]
+    Size: [288, 192]
+    Image: ../tds-modern-soldiers-and-vehicles-sprites-2/Bomber/BONUS Bomber Mini.png
