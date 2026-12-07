@@ -1,0 +1,9 @@
+# Prefabs : modèles d'éléments (avec leurs composants) placés depuis l'éditeur.
+Prefabs:
+  Tree31:
+    Type: Image
+    Size: [161, 145]
+    Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0020_Tree3.png
+    Z: 600
+    Components:
+      Tree: {}

@@ -1,5 +1,3 @@
-# Carte de combat (générée) : 40×28 tuiles de 64 px, dessinée dans le monde à l'échelle 1 (spawn joueur au centre).
-# Ouvre-la dans tools/ui-editor ; choisis le dossier assets/ (onglet Images) si les sprites ne s'affichent pas.
 Screen:
   Size: [2560, 1792]
   Scale: Fit
@@ -338,30 +336,10 @@ Elements:
     Size: [20, 20]
     Image: ../tds-modern-tilesets-environment/PNG/Crates Barrels/TDS04_0015_Barrel-oil.png
   - Type: Image
-    Id: Sandbags1
-    Position: [1442, 603]
-    Size: [85, 23]
-    Image: ../tds-modern-tilesets-environment/PNG/SandBag/TDS04_0002_Sandbags.png
-  - Type: Image
-    Id: Sandbags2
-    Position: [1801, 603]
-    Size: [85, 23]
-    Image: ../tds-modern-tilesets-environment/PNG/SandBag/TDS04_0002_Sandbags.png
-  - Type: Image
     Id: Tower1
     Position: [1410, 514]
     Size: [72, 72]
     Image: ../tds-modern-tilesets-environment/PNG/WatchTower/TDS04_0009_WatchTower.png
-  - Type: Image
-    Id: Sandbags3
-    Position: [1878, 705]
-    Size: [85, 23]
-    Image: ../tds-modern-tilesets-environment/PNG/SandBag/TDS04_0002_Sandbags.png
-  - Type: Image
-    Id: Sandbags4
-    Position: [1878, 1128]
-    Size: [85, 23]
-    Image: ../tds-modern-tilesets-environment/PNG/SandBag/TDS04_0002_Sandbags.png
   - Type: Image
     Id: Tower2
     Position: [2332, 694]
@@ -468,6 +446,8 @@ Elements:
     Size: [161, 145]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0020_Tree3.png
     Z: 600
+    Components:
+      Tree: {}
   - Type: Image
     Id: Tree71
     Position: [946, 818]

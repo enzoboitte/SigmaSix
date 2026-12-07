@@ -5,7 +5,7 @@ use std::rc::Rc;
 use raylib::ffi::{Vector2, Vector3};
 use sigma_ecs::{Entity, Registry, NULL_ENTITY};
 
-use crate::components::{Dead, Enemy, Projectile, Tag, Transform2D};
+use crate::components::{Dead, Enemy, Projectile, Tag, Transform2D, Wall};
 use crate::core::system::System;
 use crate::core::utils::get_normalized_direction;
 use crate::ecs::systems::collision::{CollisionEvent, CollisionSystem};
@@ -51,7 +51,7 @@ impl System for ProjectileHitSystem
         let mut projectiles_to_destroy: Vec<Entity> = Vec::new();
 
         for event in events
-        {
+        {            
             if !event.began
             { continue; }
 
@@ -117,7 +117,11 @@ impl System for ProjectileHitSystem
                 }
 
                 projectiles_to_destroy.push(projectile);
+            } else if r.has::<Wall>(target)
+            {
+                projectiles_to_destroy.push(projectile);
             }
+            
         }
 
         for projectile in projectiles_to_destroy

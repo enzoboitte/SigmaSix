@@ -41,6 +41,13 @@ Window:
 
   let state, sel = null, fileName = 'interface.yml', styleSel = '', themeSel = 'Default';
   let fileHandle = null, savedText = null;   // fichier ouvert (File System Access) et contenu enregistré
+  // Bibliothèque partagée entre les interfaces : composants de jeu (components.yml) et prefabs (prefabs.yml).
+  let lib = { components: {}, prefabs: {} }, compOpen = {};
+  const LIB_STORE = STORE + '-lib';
+  const libFiles = {
+    components: { name: 'components.yml', handle: null, saved: null, dump: () => Model.exportComponents(lib.components) },
+    prefabs: { name: 'prefabs.yml', handle: null, saved: null, dump: () => Model.exportPrefabs(lib.prefabs) },
+  };
   const history = [];
   const view = { z: 1, x: 0, y: 0 };   // toile infinie : décalage (px écran) et zoom de l'écran de référence
   const ZMIN = 0.05, ZMAX = 16, GRID_MAJOR = 10;
@@ -72,7 +79,7 @@ Window:
   // --- Arbre : sélection par chemin d'indices ---
   const listAt = path => path.slice(0, -1).reduce((l, i) => l[i].Children, state.roots);
   const elAt = path => path && listAt(path)[path.at(-1)];
-  const snapshot = () => { history.push(JSON.stringify({ state, sel })); if (history.length > 100) history.shift(); };
+  const snapshot = () => { history.push(JSON.stringify({ state, sel, lib })); if (history.length > 100) history.shift(); };
   const grid = () => Math.max(1, +$('grid').value || 1);
   const snap = v => $('gridSnap').checked ? Math.round(v / grid()) * grid() : Math.round(v);
   const GRID_STORE = STORE + '-grid', GRID_INPUTS = { grid: 'value', gridShow: 'checked', gridColor: 'value', gridAlpha: 'value', gridSnap: 'checked' };
@@ -90,7 +97,7 @@ Window:
 
   function load(s) { state = s; sel = null; styleSel = Object.keys(state.styles)[0] || ''; renderAll(); }
 
-  function renderAll() { renderScreen(); renderTree(); renderStage(); renderProps(); renderTheme(); renderStyles(); renderYaml(); renderTarget(); }
+  function renderAll() { renderScreen(); renderTree(); renderStage(); renderProps(); renderTheme(); renderStyles(); renderYaml(); renderTarget(); renderLib(); }
   function refresh() { renderTree(); renderStage(); renderYaml(); renderTarget(); }
 
   function renderTarget() {
@@ -111,12 +118,18 @@ Window:
       const guides = Array.from({ length: depth }, (_, d) => h('span', { className: 'guide', style: `left:${13 + d * 14}px` }));
       items.push(treeDrop(h('li', { className: (key(p) === key(sel) ? 'sel' : '') + (el.Visible === false ? ' off' : ''), style: `padding-left:${6 + depth * 14}px`, onclick: () => select(p),
         draggable: true, ondragstart: e => { dragPath = p; e.dataTransfer.setData('text/x-tree', ''); } },
-        ...guides, icon(el.Type), h('span', { className: 'name' }, el.Type), h('small', {}, el.Id || el.Text || el.Title || ''), eye), p));
+        ...guides, icon(el.Type), h('span', { className: 'name' }, el.Type), h('small', {}, el.Id || el.Prefab || el.Text || el.Title || ''), badges(el), eye), p));
       if (el.Children) walk(el.Children, p, depth + 1);
     });
     walk(state.roots, [], 0);
     $('tree').replaceChildren(treeDrop(h('li', { className: sel ? 'root' : 'root sel', onclick: () => select(null), style: 'padding-left:6px' },
       h('span', { className: 'ico' }, '▭'), h('span', { className: 'name' }, 'Écran'), h('small', {}, `${state.screen.Size.join('×')} · ${state.roots.length} élément(s)`)), []), ...items);
+  }
+  function badges(el) {
+    const n = Object.keys(el.Components || {}).length;
+    return h('span', { className: 'badges' },
+      el.Prefab ? h('span', { className: 'badge prefab', title: `Instance du prefab ${el.Prefab}` }, '◇') : '',
+      n ? h('span', { className: 'badge', title: Object.keys(el.Components).join(', ') }, `◆${n}`) : '');
   }
   function toggleVisible(el) { snapshot(); el.Visible === false ? delete el.Visible : (el.Visible = false); refresh(); renderProps(); }
 
@@ -521,7 +534,8 @@ Window:
         const rows = fields.filter(([k]) => keys.includes(k)).flatMap(([k, kind]) => field(el, k, kind, refresh));
         if (title === 'Disposition' && rows.length) rows.unshift(...parentField(el));
         return rows.length ? [section('props:' + title, title, h('div', { className: 'props' }, ...rows))] : [];
-      }));
+      }), compSection(el));
+    if (el.Prefab) $('props').children[0].after(prefabSection(el));
   }
 
   function renderTiles() {
@@ -592,16 +606,329 @@ Window:
     try { localStorage.setItem(STORE, text); } catch {}
   }
 
+  // --- Bibliothèque : composants de jeu et prefabs ---
+  const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  function askName(msg, def, taken) {
+    const name = prompt(msg, def)?.trim();
+    if (!name) return null;
+    if (!IDENT.test(name)) { status(`« ${name} » : lettres, chiffres et _ uniquement (comme un nom de type dans le code).`, true); return null; }
+    if (taken && name in taken) { status(`« ${name} » existe déjà.`, true); return null; }
+    return name;
+  }
+  // Tous les éléments de l'interface et des prefabs (pour propager les changements de définition).
+  function allEls(withPrefabs = true) {
+    const out = [], walk = l => l.forEach(e => { out.push(e); if (e.Children) walk(e.Children); });
+    walk(state.roots);
+    if (withPrefabs) walk(Object.values(lib.prefabs));
+    return out;
+  }
+  const usages = name => allEls().filter(e => e.Components && name in e.Components);
+  // Renomme une clé sans changer l'ordre (l'ordre des champs = ordre dans le .yml).
+  const renameKey = (obj, from, to) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k === from ? to : k, v]));
+
+  function libChanged() {
+    try { localStorage.setItem(LIB_STORE, JSON.stringify({ ...lib, componentsFile: libFiles.components.name, prefabsFile: libFiles.prefabs.name })); } catch {}
+    renderLibFiles();
+  }
+  function renderLibFiles() {
+    for (const [k, id] of [['components', 'compFile'], ['prefabs', 'prefabFile']]) {
+      const f = libFiles[k];
+      $(id).textContent = f.name + (f.dump() !== f.saved ? ' •' : '');
+      $(id).title = f.handle ? 'Enregistrer (ou Ctrl+S) réécrit ce fichier' : 'Pas encore lié à un fichier : Enregistrer demandera où l’écrire (assets/ui/ conseillé)';
+    }
+  }
+  function renderLib() { renderComps(); renderPrefabs(); libChanged(); }
+
+  function loadLib(name, found, handle, text) {
+    for (const k of Object.keys(found)) {
+      lib[k] = found[k];
+      Object.assign(libFiles[k], { name, handle, saved: libFiles[k].dump() });
+    }
+    renderLib(); renderProps(); refresh();
+    if (found.components) showTab('comps');
+    if (found.prefabs) showTab('prefabs', 'add');
+    status(`${name} : ${Object.keys(found.components || found.prefabs).length} ${found.components ? 'composant(s)' : 'prefab(s)'} chargé(s).` + (handle ? ' Enregistrer le réécrira.' : ''));
+  }
+
+  // Champ de saisie d'une valeur typée (valeur d'un composant ou valeur par défaut d'une définition).
+  function valueInput(f, val, set) {
+    let input;
+    const num = (v, onv) => h('input', { type: 'number', step: f.Type === 'Int' ? 1 : 'any', value: v, oninput: e => onv(e.target.value) });
+    switch (f.Type) {
+      case 'Bool': input = h('input', { type: 'checkbox', checked: !!val, onchange: e => set(e.target.checked) }); break;
+      case 'Int': case 'Float': input = num(val ?? 0, v => set(Model.coerce(f, v))); break;
+      case 'Vec2': {
+        const v = Array.isArray(val) ? [...val] : [0, 0];
+        input = h('div', { className: 'row' }, ...[0, 1].map(i => num(v[i], x => { v[i] = +x || 0; set([...v]); })));
+        break;
+      }
+      case 'Color': {
+        const text = h('input', { type: 'text', value: val || '', placeholder: '#rrggbb', oninput: e => { pick.value = e.target.value.slice(0, 7); set(e.target.value); } });
+        const pick = h('input', { type: 'color', value: (val || '#ffffff').slice(0, 7), oninput: e => { text.value = e.target.value; set(e.target.value); } });
+        input = h('div', { className: 'row' }, text, pick);
+        break;
+      }
+      case 'Enum':
+        input = h('select', { onchange: e => set(e.target.value) }, ...(f.Values || []).map(o => h('option', { value: o, selected: o === val }, o)));
+        break;
+      case 'Ref': {
+        const ids = [...new Set(allEls(false).map(e => e.Id).filter(Boolean))].sort();
+        if (val && !ids.includes(val)) ids.unshift(val);
+        input = h('select', { title: 'Id d’un élément de l’interface', onchange: e => set(e.target.value) },
+          h('option', { value: '' }, '—'), ...ids.map(o => h('option', { value: o, selected: o === val }, '#' + o)));
+        break;
+      }
+      default:
+        input = h('input', { type: 'text', value: val ?? '', oninput: e => set(e.target.value) });
+        if (f.Type === 'Image') input.setAttribute('list', 'assetList'), input.placeholder = 'chemin relatif au .yml';
+    }
+    input.addEventListener('focusin', snapshot, { once: true });
+    return input;
+  }
+
+  // Propriétés > Composants : valeurs des composants posés sur l'élément.
+  function compSection(el) {
+    const comps = el.Components || {}, names = Object.keys(comps);
+    const remove = name => { snapshot(); delete comps[name]; if (!Object.keys(comps).length) delete el.Components; refresh(); renderProps(); };
+    const cards = names.map(name => {
+      const def = lib.components[name], vals = comps[name];
+      const fields = def ? def.Fields : Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, Model.inferField(v)]));
+      const rows = Object.entries(fields).flatMap(([k, f]) => {
+        if (!(k in vals)) vals[k] = Model.fieldDefault(f);
+        return [h('label', { title: f.Description || k }, k), valueInput(f, vals[k], v => { vals[k] = v; renderYaml(); renderPrefabs(); })];
+      });
+      const extra = def ? Object.keys(vals).filter(k => !(k in def.Fields)) : [];
+      return h('div', { className: 'comp-card' + (def ? '' : ' unknown') },
+        h('div', { className: 'comp-head' }, h('span', { className: 'ico' }, '◆'), h('strong', { title: def?.Description || '' }, name),
+          def ? h('button', { type: 'button', className: 'small ghost', title: 'Voir la définition', onclick: () => { compOpen[name] = true; showTab('comps'); renderComps(); } }, 'définition')
+            : h('button', { type: 'button', className: 'small', title: 'Absent de components.yml : le déclarer à partir de ces valeurs', onclick: () => declare(name, vals) }, 'Déclarer'),
+          h('button', { type: 'button', className: 'clr', title: 'Retirer le composant', onclick: () => remove(name) }, '×')),
+        def ? '' : h('p', { className: 'hint warn' }, 'Non déclaré dans components.yml.'),
+        rows.length ? h('div', { className: 'props' }, ...rows) : h('p', { className: 'hint' }, 'Aucun champ (composant marqueur).'),
+        extra.length ? h('p', { className: 'hint warn' }, `Champs absents de la définition (conservés) : ${extra.join(', ')}`) : '');
+    });
+    const avail = Object.keys(lib.components).filter(n => !(n in comps)).sort();
+    const adder = h('select', { className: 'add-comp', onchange: e => {
+      let name = e.target.value;
+      if (name === '\u0000') { name = askName('Nom du nouveau composant (comme dans le code) :', '', lib.components); if (!name) return renderProps(); createComp(name, false); }
+      if (!name) return;
+      snapshot();
+      el.Components = { ...comps, [name]: Model.compDefaults(lib.components[name]) };
+      refresh(); renderProps(); renderPrefabs();
+    } }, h('option', { value: '' }, '+ Ajouter un composant…'), ...avail.map(n => h('option', { value: n }, n)), h('option', { value: '\u0000' }, 'Nouveau composant…'));
+    return section('props:Composants', `Composants${names.length ? ` (${names.length})` : ''}`, ...cards, adder);
+  }
+
+  function declare(name, vals) {
+    snapshot();
+    lib.components[name] = { Description: '', Fields: Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, Model.inferField(v)])) };
+    renderLib(); renderProps();
+    status(`${name} déclaré : vérifie les types dans l’onglet Composants.`);
+  }
+
+  function createComp(name, open = true) {
+    snapshot();
+    lib.components[name] = { Description: '', Fields: {} };
+    compOpen[name] = true;
+    renderLib();
+    if (open) { showTab('comps'); $('compList').querySelector(`[data-comp="${name}"] input`)?.focus(); }
+  }
+
+  // Applique une modification de définition à toutes les valeurs posées (interface ouverte + prefabs).
+  function syncUsages(name, fn) { usages(name).forEach(e => fn(e.Components[name], e)); }
+
+  // Onglet Composants : définitions (nom, description, champs typés + valeurs par défaut).
+  function renderComps() {
+    const q = $('compFilter').value.toLowerCase(), names = Object.keys(lib.components).filter(n => n.toLowerCase().includes(q));
+    const changed = (full = true) => { libChanged(); renderYaml(); if (full) { renderComps(); renderProps(); renderPrefabs(); } };
+    const card = name => {
+      const def = lib.components[name], used = usages(name).length;
+      const rename = e => {
+        const to = e.target.value.trim();
+        if (to === name) return;
+        if (!IDENT.test(to) || to in lib.components) { e.target.value = name; return status(`Nom invalide ou déjà pris : ${to}`, true); }
+        snapshot();
+        lib.components = renameKey(lib.components, name, to);
+        compOpen[to] = compOpen[name];
+        allEls().forEach(el => { if (el.Components && name in el.Components) el.Components = renameKey(el.Components, name, to); });
+        changed();
+      };
+      const fieldRows = Object.entries(def.Fields).flatMap(([k, f]) => {
+        const renameField = e => {
+          const to = e.target.value.trim();
+          if (to === k) return;
+          if (!IDENT.test(to) || to in def.Fields) { e.target.value = k; return status(`Nom de champ invalide ou déjà pris : ${to}`, true); }
+          snapshot();
+          def.Fields = renameKey(def.Fields, k, to);
+          syncUsages(name, (v, e) => { e.Components[name] = renameKey(v, k, to); });
+          changed();
+        };
+        const type = h('select', { title: 'Type', onfocus: snapshot, onchange: e => {
+          f.Type = e.target.value;
+          if (f.Type === 'Enum' && !f.Values?.length) f.Values = ['A', 'B'];
+          if (f.Type !== 'Enum') delete f.Values;
+          f.Default = Model.fieldDefault({ ...f, Default: Model.coerce(f, f.Default) });
+          syncUsages(name, v => { v[k] = Model.coerce(f, v[k]); });
+          changed();
+        } }, ...Model.FIELD_TYPES.map(t => h('option', { value: t, selected: t === f.Type }, t)));
+        const del = h('button', { type: 'button', className: 'clr', title: 'Supprimer le champ', onclick: () => {
+          snapshot(); delete def.Fields[k]; syncUsages(name, v => delete v[k]); changed();
+        } }, '×');
+        const rows = [h('input', { type: 'text', value: k, className: 'fname', onfocus: snapshot, onchange: renameField }), type,
+          h('div', { className: 'fdef' }, valueInput(f, f.Default, v => { f.Default = v; changed(false); })), del];
+        if (f.Type === 'Enum') rows.push(h('input', { type: 'text', className: 'fvalues', value: (f.Values || []).join(', '), title: 'Valeurs possibles, séparées par des virgules', placeholder: 'Valeurs : A, B, C', onfocus: snapshot,
+          onchange: e => { f.Values = e.target.value.split(',').map(s => s.trim()).filter(Boolean); f.Default = Model.coerce(f, f.Default); syncUsages(name, v => { v[k] = Model.coerce(f, v[k]); }); changed(); } }));
+        rows.push(h('input', { type: 'text', className: 'fdesc', value: f.Description || '', placeholder: 'Description (infobulle)…', onfocus: snapshot,
+          onchange: e => { e.target.value.trim() ? (f.Description = e.target.value.trim()) : delete f.Description; changed(false); } }));
+        return rows;
+      });
+      const addField = () => {
+        const fname = askName(`Nouveau champ de ${name} :`, '', def.Fields);
+        if (!fname) return;
+        snapshot();
+        def.Fields[fname] = { Type: 'Int', Default: 0 };
+        syncUsages(name, v => { v[fname] = 0; });
+        changed();
+      };
+      const box = h('div', { className: 'comp-def' + (compOpen[name] ? '' : ' collapsed') },
+        h('div', { className: 'comp-def-head', onclick: () => { compOpen[name] = !compOpen[name]; box.classList.toggle('collapsed'); } },
+          h('span', { className: 'chev' }, '▾'), h('span', { className: 'ico' }, '◆'), h('strong', {}, name),
+          h('small', {}, `${Object.keys(def.Fields).length} champ(s)`), h('span', { className: 'used', title: 'Éléments (interface ouverte + prefabs) qui l’utilisent' }, used ? `${used} util.` : 'inutilisé')),
+        h('div', { className: 'comp-def-body' },
+          h('div', { className: 'props' },
+            h('label', {}, 'Nom'), h('input', { type: 'text', value: name, onfocus: snapshot, onchange: rename }),
+            h('label', {}, 'Description'), h('input', { type: 'text', value: def.Description || '', placeholder: 'À quoi il sert…', onfocus: snapshot,
+              onchange: e => { def.Description = e.target.value.trim(); changed(false); } })),
+          Object.keys(def.Fields).length ? h('div', { className: 'fields' }, h('span', { className: 'head' }, 'Champ'), h('span', { className: 'head' }, 'Type'), h('span', { className: 'head' }, 'Défaut'), h('span'), ...fieldRows)
+            : h('p', { className: 'hint' }, 'Aucun champ : composant marqueur (ex. Solid, Player).'),
+          h('div', { className: 'comp-actions' },
+            h('button', { type: 'button', className: 'small', onclick: addField }, '+ Champ'),
+            h('button', { type: 'button', className: 'small danger', onclick: () => {
+              if (used && !confirm(`${name} est utilisé par ${used} élément(s) : le supprimer aussi de ces éléments ?`)) return;
+              snapshot();
+              delete lib.components[name];
+              allEls().forEach(el => { if (el.Components) { delete el.Components[name]; if (!Object.keys(el.Components).length) delete el.Components; } });
+              changed(); refresh();
+            } }, 'Supprimer'))));
+      box.dataset.comp = name;
+      return box;
+    };
+    $('compList').replaceChildren(...(names.length ? names.map(card)
+      : [h('p', { className: 'empty' }, Object.keys(lib.components).length ? 'Aucun résultat.' : 'Aucun composant. Crée-en un, ou ouvre ton components.yml.')]));
+  }
+
+  // --- Prefabs ---
+  // Modèle = copie de l'élément sans sa position ni son Id (propres à chaque instance).
+  function toPrefab(el) {
+    const p = structuredClone(el);
+    delete p.Position; delete p.Id; delete p.Prefab;
+    return p;
+  }
+  // Instance remise à l'identique du prefab, en gardant sa place et son Id.
+  function revert(el) {
+    const p = lib.prefabs[el.Prefab];
+    if (!p) return;
+    const keep = { Position: el.Position, Id: el.Id, Prefab: el.Prefab };
+    Object.keys(el).forEach(k => delete el[k]);
+    Object.assign(el, structuredClone(p), keep);
+    if (!el.Id) delete el.Id;
+    if (!el.Position) delete el.Position;
+  }
+
+  function makePrefab() {
+    const el = elAt(sel);
+    if (!el) return status('Sélectionne d’abord l’élément à enregistrer comme prefab.', true);
+    const name = askName('Nom du prefab :', el.Prefab || el.Id || el.Type);
+    if (!name) return;
+    if (lib.prefabs[name] && !confirm(`Le prefab ${name} existe : le remplacer ?`)) return;
+    snapshot();
+    lib.prefabs[name] = toPrefab(el);
+    el.Prefab = name;
+    refresh(); renderProps(); renderLib(); showTab('prefabs', 'add');
+    status(`Prefab ${name} créé. Enregistre prefabs.yml pour le garder.`);
+  }
+
+  function placePrefab(name, parent = targetPath(), at = null) {
+    const p = lib.prefabs[name];
+    if (p) insert({ Type: p.Type, Position: [0, 0], ...structuredClone(p), Prefab: name }, parent, at);
+  }
+
+  function prefabSection(el) {
+    const name = el.Prefab, others = allEls(false).filter(e => e.Prefab === name && e !== el);
+    const apply = () => {
+      const all = others.length && confirm(`Mettre aussi à jour les ${others.length} autre(s) instance(s) de ${name} dans cette interface ?`);
+      snapshot();
+      lib.prefabs[name] = toPrefab(el);
+      if (all) others.forEach(revert);
+      refresh(); renderProps(); renderLib();
+      status(`Prefab ${name} mis à jour.`);
+    };
+    const btn = (label, title, fn, cls = 'small') => h('button', { type: 'button', className: cls, title, onclick: fn }, label);
+    return section('props:Prefab', `Prefab ◇ ${name}`, lib.prefabs[name]
+      ? h('div', { className: 'prefab-actions' },
+        btn('Rétablir', 'Remettre l’élément à l’identique du prefab (garde position et Id)', () => { snapshot(); revert(el); refresh(); renderProps(); }),
+        btn('Appliquer au prefab', 'Enregistrer cet élément comme nouveau modèle du prefab', apply, 'small primary'),
+        btn('Détacher', 'Ne plus lier cet élément au prefab', () => { snapshot(); delete el.Prefab; refresh(); renderProps(); }))
+      : h('div', { className: 'prefab-actions' }, h('span', { className: 'hint warn' }, 'Absent de prefabs.yml.'),
+        btn('Recréer le prefab', '', apply), btn('Détacher', '', () => { snapshot(); delete el.Prefab; refresh(); renderProps(); })));
+  }
+
+  function renderPrefabs() {
+    const q = $('prefabFilter').value.toLowerCase(), names = Object.keys(lib.prefabs).filter(n => n.toLowerCase().includes(q));
+    const counts = {};
+    allEls(false).forEach(e => e.Prefab && (counts[e.Prefab] = (counts[e.Prefab] || 0) + 1));
+    const cur = elAt(sel)?.Prefab;
+    $('prefabList').replaceChildren(...(names.length ? names.map(name => {
+      const p = lib.prefabs[name], nc = Object.keys(p.Components || {}).length;
+      const thumb = p.Image ? h('img', { src: imgSrc(p.Image), draggable: false, onerror: e => e.target.replaceWith(h('span', { className: 'type-icon' }, TYPE_ICON[p.Type] || '•')) })
+        : h('span', { className: 'type-icon' }, TYPE_ICON[p.Type] || '•');
+      const rename = () => {
+        const to = askName('Renommer le prefab :', name, lib.prefabs);
+        if (!to) return;
+        snapshot();
+        lib.prefabs = renameKey(lib.prefabs, name, to);
+        allEls(false).forEach(e => e.Prefab === name && (e.Prefab = to));
+        refresh(); renderProps(); renderLib();
+      };
+      const del = e => {
+        e.stopPropagation();
+        if (!confirm(`Supprimer le prefab ${name} ? (les instances posées restent, détachées)`)) return;
+        snapshot();
+        delete lib.prefabs[name];
+        allEls(false).forEach(x => x.Prefab === name && delete x.Prefab);
+        refresh(); renderProps(); renderLib();
+      };
+      return h('div', { className: 'prefab' + (cur === name ? ' sel' : ''), draggable: true, title: `${name}\nClic : placer — ou glisser sur l'écran`,
+        onclick: () => placePrefab(name),
+        ondragstart: e => e.dataTransfer.setData('text/x-prefab', name) },
+        h('div', { className: 'thumb' }, thumb),
+        h('div', { className: 'meta' }, h('strong', {}, name), h('small', {}, `${p.Type}${nc ? ` · ◆${nc}` : ''}${counts[name] ? ` · ${counts[name]} posé(s)` : ''}`)),
+        h('button', { type: 'button', className: 'clr', title: 'Renommer', onclick: e => { e.stopPropagation(); rename(); } }, '✎'),
+        h('button', { type: 'button', className: 'clr', title: 'Supprimer le prefab', onclick: del }, '×'));
+    }) : [h('p', { className: 'empty' }, Object.keys(lib.prefabs).length ? 'Aucun résultat.' : 'Aucun prefab. Sélectionne un élément puis « + Prefab depuis la sélection », ou ouvre ton prefabs.yml.')]));
+  }
+  $('compFilter').oninput = renderComps;
+  $('prefabFilter').oninput = renderPrefabs;
+
   // --- Commandes ---
   // Ajoute un élément dans le conteneur `parent` (chemin, [] = écran) ; `at` = point en coordonnées écran.
   function add(type, parent = targetPath(), at = null, props = {}) {
     if (type === 'Tilemap') return addLayer();
+    insert(Object.assign(Model.create(type), props), parent, at);
+  }
+
+  // Place un élément prêt (nouveau ou instance de prefab) ; un layer de tuiles reste à la racine.
+  function insert(el, parent, at) {
     snapshot();
-    const el = Object.assign(Model.create(type), props), list = parent.length ? elAt(parent).Children : state.roots;
-    if (at) {
-      const r = rects.get(key(parent));
+    if (el.Type === 'Tilemap') parent = [];
+    const list = parent.length ? elAt(parent).Children : state.roots;
+    if (el.Type === 'Tilemap') delete el.Position;
+    else if (at) {
+      // Coin haut-gauche sous le point, quelle que soit l'ancre.
+      const r = Model.layout({ ...el, Position: [0, 0] }, rects.get(key(parent)), state.styles);
       el.Position = [snap(at.x - r.x), snap(at.y - r.y)];
-    } else if (type === 'Window' && !parent.length) el.Anchor = 'Center';
+    } else if (el.Anchor && el.Anchor !== 'TopLeft') el.Position = [0, 0];
+    else if (el.Type === 'Window' && !parent.length) el.Anchor = 'Center', el.Position = [0, 0];
     else el.Position = [grid() * 2, grid() * 2 + (parent.length ? 24 : 0) + (list.length % 10) * grid() * 3];
     list.push(el);
     sel = [...parent, list.length - 1];
@@ -674,7 +1001,7 @@ Window:
     const rel = f => relToYml(f.webkitRelativePath.split('/').slice(1).join('/')); // sans le dossier choisi lui-même
     for (const f of assetFiles) assetUrls[rel(f)] = URL.createObjectURL(f);
     for (const f of fontFiles) fontUrls[rel(f)] = URL.createObjectURL(f);
-    renderAssets(); renderStage(); renderTheme(); renderStyles();
+    renderAssets(); renderStage(); renderTheme(); renderStyles(); renderPrefabs();
   }
   $('assetDir').onchange = e => {
     const files = [...e.target.files];
@@ -690,8 +1017,8 @@ Window:
   $('stageWrap').ondragover = e => e.preventDefault();
   $('stageWrap').ondrop = e => {
     e.preventDefault();
-    const type = e.dataTransfer.getData('text/x-type'), asset = e.dataTransfer.getData('text/x-asset');
-    if (!type && !asset) return;
+    const type = e.dataTransfer.getData('text/x-type'), asset = e.dataTransfer.getData('text/x-asset'), prefab = e.dataTransfer.getData('text/x-prefab');
+    if (!type && !asset && !prefab) return;
     const z = view.z, box = $('stage').getBoundingClientRect();
     const at = { x: (e.clientX - box.left) / z, y: (e.clientY - box.top) / z };
     // Les éléments sont à plat dans le DOM : conteneur le plus profond (puis le plus haut dessiné) sous le point.
@@ -700,7 +1027,8 @@ Window:
       const p = JSON.parse(k);
       if (p.length && p.length >= parent.length && elAt(p).Children && at.x >= r.x && at.y >= r.y && at.x <= r.x + r.w && at.y <= r.y + r.h) parent = p;
     }
-    add(type || 'Image', parent, at, asset ? JSON.parse(asset) : {});
+    if (prefab) placePrefab(prefab, parent, at);
+    else add(type || 'Image', parent, at, asset ? JSON.parse(asset) : {});
   };
 
   const commands = {
@@ -723,7 +1051,7 @@ Window:
     toggleLeft: () => { ui.hideLeft = !ui.hideLeft; applyUi(); },
     toggleRight: () => { ui.hideRight = !ui.hideRight; applyUi(); },
     toRoot: () => select(null),
-    undo: () => { const s = history.pop(); if (!s) return; ({ state, sel } = JSON.parse(s)); renderAll(); },
+    undo: () => { const s = history.pop(); if (!s) return; const o = JSON.parse(s); state = o.state; sel = o.sel; if (o.lib) lib = o.lib; renderAll(); },
     delete: () => { if (!sel) return; snapshot(); listAt(sel).splice(sel.at(-1), 1); sel = null; refresh(); renderProps(); },
     duplicate: () => {
       const el = elAt(sel); if (!el) return;
@@ -742,6 +1070,17 @@ Window:
     },
     delStyle: () => { if (!styleSel) return; snapshot(); delete state.styles[styleSel]; styleSel = Object.keys(state.styles)[0] || ''; renderStyles(); renderProps(); refresh(); },
     addTilemap: () => add('Tilemap'),
+    addComp: () => { const name = askName('Nom du composant (comme dans le code) :', '', lib.components); if (name) createComp(name); },
+    makePrefab,
+    openLib: async () => {
+      if (!window.showOpenFilePicker) { importStyles = false; return $('open').click(); }
+      let handle;
+      try { [handle] = await showOpenFilePicker({ types: YML }); } catch { return; }
+      const file = await handle.getFile();
+      openText(file.name, await file.text(), handle);
+    },
+    saveComps: () => saveLib('components'),
+    savePrefabs: () => saveLib('prefabs'),
     applyYaml: () => { try { snapshot(); load(Model.importYaml($('yaml').value)); status('YAML appliqué.'); } catch (e) { history.pop(); status(e.message, true); } },
   };
 
@@ -770,6 +1109,13 @@ Window:
     const text = Model.exportYaml(state);
     const handle = await writeFile(fileName, text, as ? null : fileHandle);
     if (handle) { fileHandle = handle; fileName = handle.name; savedText = text; renderYaml(); }
+    // Bibliothèque déjà liée à un fichier : enregistrée avec l'interface.
+    for (const [k, f] of Object.entries(libFiles)) if (f.handle && f.dump() !== f.saved) await saveLib(k);
+  }
+
+  async function saveLib(kind) {
+    const f = libFiles[kind], text = f.dump(), handle = await writeFile(f.name, text, f.handle);
+    if (handle) { f.handle = handle; f.name = handle.name; f.saved = text; renderLibFiles(); }
   }
 
   // stylesOnly : n'importe que Theme/Styles (bouton « Importer un styles.yml »), même si le fichier a des éléments.
@@ -777,6 +1123,9 @@ Window:
     try {
       if (text.startsWith('SSYE')) throw new Error(`${name} est chiffré (copie de build/assets) : ouvre celui de assets/ dans les sources.`);
       snapshot();
+      let found;
+      try { found = Model.importLibrary(text); } catch (err) { throw new Error(`${name} : YAML invalide — ${err.message}`); }
+      if (found) return loadLib(name, found, handle, text);
       let doc;
       try { doc = Model.importYaml(text); } catch (err) { throw new Error(`${name} : YAML invalide — ${err.message}`); }
       const hasStyles = Object.keys(doc.theme).length || Object.keys(doc.styles).length;
@@ -948,6 +1297,16 @@ Window:
     } else return;
     e.preventDefault();
   });
+
+  try {
+    const l = JSON.parse(localStorage.getItem(LIB_STORE));
+    if (l && (Object.keys(l.components || {}).length || Object.keys(l.prefabs || {}).length)) { lib = { components: l.components || {}, prefabs: l.prefabs || {} }; libFiles.components.name = l.componentsFile || libFiles.components.name; libFiles.prefabs.name = l.prefabsFile || libFiles.prefabs.name; }
+    else for (const f of ['components.yml', 'prefabs.yml'])   // servi par http : bibliothèque du projet chargée d'office
+      fetch(`../../assets/${$('ymlDir').value}${f}`).then(r => r.ok ? r.text() : null).then(t => {
+        const found = t && Model.importLibrary(t);
+        if (found) { Object.assign(lib, found); for (const k in found) libFiles[k].saved = libFiles[k].dump(); renderLib(); renderProps(); }
+      }).catch(() => {});
+  } catch {}
 
   let saved = null;
   try { saved = localStorage.getItem(STORE); } catch {}

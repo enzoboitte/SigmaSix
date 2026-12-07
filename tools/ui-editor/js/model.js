@@ -112,6 +112,7 @@ const Model = (() => {
       if (k === 'Children') el.Children = (v || []).map(c => fromNode(c || {}, ''));
       else if (k === 'Position' || k === 'Size' || k === 'TileSize' || k === 'Grid') el[k] = vec(v);
       else if (k === 'Tiles') el.Tiles = parseTiles(v);
+      else if (k === 'Components') el.Components = compValues(v);
       else if (['Value', 'Min', 'Max', 'MaxLength', 'Z'].includes(k)) el[k] = num(v);
       else if (['Closable', 'Checked', 'ShowValue', 'Visible', 'Enabled'].includes(k)) el[k] = /^(true|yes|on|1)$/i.test(String(v));
       else el[k] = v;
@@ -130,6 +131,7 @@ const Model = (() => {
       if ((k === 'Checked' || k === 'ShowValue') && v === false) continue;
       if (k === 'Anchor' && v === 'TopLeft') continue;
       if (k === 'Z' && !v) continue;
+      if (k === 'Components' && !Object.keys(v).length) continue;
       if (k === 'Tiles') { const rows = dumpTiles(v); if (rows) node.Tiles = rows; continue; }
       node[k] = v;
     }
@@ -141,6 +143,70 @@ const Model = (() => {
   const NUM_KEYS = ['TextSize', 'Radius', 'BorderWidth', 'TextPadding', 'TextSpacing', 'TextLineSpacing'];
   const styleGroup = node => Object.fromEntries(Object.entries(node || {}).map(([name, props]) =>
     [name, Object.fromEntries(Object.entries(props || {}).map(([k, v]) => [k, NUM_KEYS.includes(k) ? num(v) : v]))]));
+
+  // --- Composants de jeu (components.yml) et prefabs (prefabs.yml) ---
+  // Définition : { Description, Fields: { Nom: { Type, Default, Values (Enum) } } } ; valeurs posées sur un élément :
+  // Components: { Nom: { champ: valeur } } (toutes les valeurs écrites : le jeu n'a pas besoin de components.yml).
+  const FIELD_TYPES = ['Int', 'Float', 'Bool', 'String', 'Vec2', 'Color', 'Enum', 'Image', 'Ref'];
+  const FIELD_ZERO = { Int: 0, Float: 0, Bool: false, String: '', Vec2: [0, 0], Color: '#ffffff', Image: '', Ref: '' };
+  // Le parseur YAML rend des chaînes : nombres et booléens reconnus à la lecture.
+  const auto = v => Array.isArray(v) ? v.map(auto) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, auto(x)]))
+    : typeof v !== 'string' ? v : /^-?\d+(\.\d+)?$/.test(v) ? +v : /^(true|false)$/i.test(v) ? /^t/i.test(v) : v;
+  const isMap = v => v && typeof v === 'object' && !Array.isArray(v);
+  const compValues = v => Object.fromEntries(Object.entries(isMap(v) ? v : {}).map(([k, x]) => [k, isMap(x) ? auto(x) : {}]));
+  // Valeur convertie au type du champ (saisie, changement de type, valeur héritée d'un ancien fichier).
+  function coerce(f, v) {
+    switch (f.Type) {
+      case 'Int': return Math.round(+v) || 0;
+      case 'Float': return +v || 0;
+      case 'Bool': return v === true || /^(true|yes|on|1)$/i.test(String(v));
+      case 'Vec2': return Array.isArray(v) ? [0, 1].map(i => +v[i] || 0) : [0, 0];
+      case 'Enum': { const vals = f.Values || []; return vals.includes(String(v)) ? String(v) : vals[0] ?? ''; }
+      default: return v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v);
+    }
+  }
+  const fieldDefault = f => coerce(f, f.Default ?? (f.Type === 'Enum' ? f.Values?.[0] : FIELD_ZERO[f.Type]));
+  const compDefaults = def => Object.fromEntries(Object.entries(def?.Fields || {}).map(([k, f]) => [k, fieldDefault(f)]));
+  // Déduit une définition des valeurs d'un composant non déclaré.
+  const inferField = v => ({ Type: typeof v === 'boolean' ? 'Bool' : typeof v === 'number' ? (Number.isInteger(v) ? 'Int' : 'Float')
+    : Array.isArray(v) && v.length === 2 && v.every(x => typeof x === 'number') ? 'Vec2' : /^#[0-9a-f]{6,8}$/i.test(v) ? 'Color' : 'String', Default: v });
+
+  function normDef(node) {
+    const def = { Description: isMap(node) && node.Description ? String(node.Description) : '', Fields: {} };
+    for (const [k, f] of Object.entries(isMap(node?.Fields) ? node.Fields : {})) {
+      const fd = isMap(f) ? f : { Type: f };
+      const field = { Type: FIELD_TYPES.includes(fd.Type) ? fd.Type : 'String' };
+      if (field.Type === 'Enum') field.Values = (Array.isArray(fd.Values) ? fd.Values : String(fd.Values || '').split(',')).map(x => String(x).trim()).filter(Boolean);
+      if (fd.Description) field.Description = String(fd.Description);
+      field.Default = coerce(field, auto(fd.Default ?? fieldDefault(field)));
+      def.Fields[k] = field;
+    }
+    return def;
+  }
+
+  // components.yml / prefabs.yml : null si le fichier n'est ni l'un ni l'autre.
+  function importLibrary(text) {
+    const doc = Yaml.parse(text) || {};
+    if (!isMap(doc) || (!('Components' in doc) && !('Prefabs' in doc))) return null;
+    const lib = {};
+    if ('Components' in doc) lib.components = Object.fromEntries(Object.entries(isMap(doc.Components) ? doc.Components : {}).map(([k, v]) => [k, normDef(v)]));
+    if ('Prefabs' in doc) lib.prefabs = Object.fromEntries(Object.entries(isMap(doc.Prefabs) ? doc.Prefabs : {}).map(([k, v]) => [k, fromNode(v || {}, '')]));
+    return lib;
+  }
+
+  function exportComponents(components) {
+    const out = {};
+    for (const [name, def] of Object.entries(components)) {
+      const fields = Object.fromEntries(Object.entries(def.Fields).map(([k, f]) =>
+        [k, { Type: f.Type, ...(f.Type === 'Enum' ? { Values: f.Values || [] } : {}), Default: f.Default, ...(f.Description ? { Description: f.Description } : {}) }]));
+      out[name] = { ...(def.Description ? { Description: def.Description } : {}), Fields: fields };
+    }
+    return '# Composants de jeu : un composant ici = un composant dans le code (même nom, mêmes champs).\n'
+      + '# Types : Int Float Bool String Vec2 Color Enum (Values) Image Ref (Id d\'un élément).\n' + Yaml.dump({ Components: out });
+  }
+
+  const exportPrefabs = prefabs => '# Prefabs : modèles d\'éléments (avec leurs composants) placés depuis l\'éditeur.\n'
+    + Yaml.dump({ Prefabs: Object.fromEntries(Object.entries(prefabs).map(([k, el]) => [k, toNode(el)])) });
 
   function importYaml(text) {
     const doc = Yaml.parse(text) || {};
@@ -188,5 +254,6 @@ const Model = (() => {
     return { x: parent.x + parent.w * ax - w * ax + px, y: parent.y + parent.h * ay - h * ay + py, w, h };
   }
 
-  return { ANCHORS, CONTAINERS, SLIDERS, LISTS, TYPES, PALETTE, RAYGUI, THEME_KEYS, STYLE_FIELDS, THEME_FIELDS, themeKey, fields, create, importYaml, exportYaml, layout, fitTiles };
+  return { ANCHORS, CONTAINERS, SLIDERS, LISTS, TYPES, PALETTE, RAYGUI, THEME_KEYS, STYLE_FIELDS, THEME_FIELDS, themeKey, fields, create, importYaml, exportYaml, layout, fitTiles,
+    FIELD_TYPES, coerce, fieldDefault, compDefaults, inferField, importLibrary, exportComponents, exportPrefabs };
 })();

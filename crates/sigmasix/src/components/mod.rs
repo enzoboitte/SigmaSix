@@ -255,6 +255,9 @@ impl Default for ShaderBloodTrail
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Wall;
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Tree;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Enemy
 {
@@ -323,6 +326,7 @@ net_struct!(Player {
 });
 net_struct!(Enemy { health });
 net_struct!(Wall {});
+net_struct!(Tree {});
 net_struct!(FogOfWar {
     visibility_radius,
     feather,

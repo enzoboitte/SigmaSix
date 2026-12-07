@@ -121,6 +121,10 @@ pub struct Element
     pub buffer:     Vec<u8>,
     pub bounds:     Rectangle,
     pub children:   Vec<Element>,
+    /// Game components attached in the editor (`Components:`): map name -> map of field values.
+    pub components: Node,
+    /// Name of the prefab this element was created from (`Prefab:`), empty otherwise.
+    pub prefab:     String,
 }
 
 impl Default for Element
@@ -162,12 +166,21 @@ impl Default for Element
                 height: 0.0,
             },
             children:   Vec::new(),
+            components: Node::default(),
+            prefab:     String::new(),
         }
     }
 }
 
 impl Element
 {
+    /// Fields of the component `name` attached in the `.yml`, e.g. `e.component("Health")?.get("Max").as_int()`.
+    pub fn component(&self, name: &str) -> Option<&Node>
+    { self.components.find(name) }
+
+    pub fn has_component(&self, name: &str) -> bool
+    { self.components.has(name) }
+
     fn set_buffer(&mut self, t: &str)
     {
         if self.buffer.is_empty()
@@ -753,6 +766,8 @@ impl Screen
             closable: n.get("Closable").as_bool_or(true),
             show_value: n.get("ShowValue").as_bool(),
             z: n.get("Z").as_int_or(0) as i32,
+            components: n.get("Components").clone(),
+            prefab: n.get("Prefab").as_string(),
             ..Default::default()
         };
         let anchor = n.get("Anchor").as_string_or("TopLeft");
@@ -817,6 +832,20 @@ impl Screen
         { None }
         else
         { search(&mut self.root, id) }
+    }
+
+    /// Every element (any depth, file order) carrying the component `name`.
+    pub fn with_component(&self, name: &str) -> Vec<&Element>
+    {
+        fn walk<'a>(e: &'a Element, name: &str, out: &mut Vec<&'a Element>)
+        {
+            if e.has_component(name)
+            { out.push(e); }
+            e.children.iter().for_each(|c| walk(c, name, out));
+        }
+        let mut out = Vec::new();
+        walk(&self.root, name, &mut out);
+        out
     }
 
     pub fn value(&mut self, id: &str) -> f32
@@ -1467,6 +1496,28 @@ mod tests
         let ids: Vec<_> = s.root.children.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["under", "a", "b", "top"]);
     }
+
+    #[test]
+    fn reads_components_and_prefab()
+    {
+        let path = std::env::temp_dir().join("sigma_ui_test_components.yml");
+        std::fs::write(
+            &path,
+            "Elements:\n  - Type: Image\n    Id: tank\n    Prefab: Tank\n    Components:\n      Health: {Max: 300}\n      Solid: {}\n    Children:\n      - {Type: Image, Components: {Health: {Max: 5}}}\n  - {Type: Label}\n",
+        )
+        .unwrap();
+        let mut s = Screen::default();
+        s.load(path.to_str().unwrap()).unwrap();
+        std::fs::remove_file(&path).ok();
+        let tanks = s.with_component("Health");
+        assert_eq!(tanks.len(), 2);
+        assert_eq!(tanks[0].prefab, "Tank");
+        assert_eq!(tanks[0].component("Health").unwrap().get("Max").as_int(), 300);
+        assert!(tanks[0].has_component("Solid"));
+        assert!(!tanks[1].has_component("Solid"));
+        assert_eq!(s.with_component("Missing").len(), 0);
+    }
+
     #[test]
     fn style_font_is_relative_to_yml()
     {

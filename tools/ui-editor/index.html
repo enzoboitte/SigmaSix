@@ -20,6 +20,10 @@
         <hr>
         <button data-cmd="importStyles" title="Fusionne le Theme et les Styles d'un .yml dans l'interface en cours">Importer un styles.yml…</button>
         <button data-cmd="styles" title="Thème + styles nommés dans un styles.yml séparé">Exporter les styles…</button>
+        <hr>
+        <button data-cmd="openLib" title="components.yml ou prefabs.yml">Ouvrir composants / prefabs…</button>
+        <button data-cmd="saveComps">Enregistrer components.yml</button>
+        <button data-cmd="savePrefabs">Enregistrer prefabs.yml</button>
       </div>
     </details>
     <span id="fileName" class="file" title="Fichier en cours"></span>
@@ -48,6 +52,7 @@
             <button data-tab="elements" class="on">Éléments</button>
             <button data-tab="images">Images</button>
             <button data-tab="tiles" title="Mode tuiles : layers de tuiles plein écran">Tuiles</button>
+            <button data-tab="prefabs" title="Modèles d'éléments enregistrés dans prefabs.yml">Prefabs</button>
           </nav>
           <div class="target">dans <strong id="target"></strong> <button data-cmd="toRoot" class="small" title="Ajouter directement sur l'écran, sans fenêtre">Écran</button></div>
           <div class="tab on" data-group="add" id="tab-elements">
@@ -66,6 +71,17 @@
           <div class="tab" data-group="add" id="tab-tiles">
             <button data-cmd="addTilemap" class="primary full" title="Layer de tuiles : couvre tout l'écran, derrière l'interface">+ Nouveau layer</button>
             <div id="tilePanel"></div>
+          </div>
+          <div class="tab" data-group="add" id="tab-prefabs">
+            <div class="lib-bar">
+              <span id="prefabFile" class="file" title="Fichier des prefabs"></span>
+              <button data-cmd="openLib" class="small" title="Ouvrir un prefabs.yml">Ouvrir…</button>
+              <button data-cmd="savePrefabs" class="small primary" title="Enregistrer prefabs.yml">Enregistrer</button>
+            </div>
+            <button data-cmd="makePrefab" class="primary full" title="Enregistre l'élément sélectionné (enfants et composants compris) comme prefab">+ Prefab depuis la sélection</button>
+            <input id="prefabFilter" type="search" placeholder="Filtrer les prefabs…" class="full">
+            <div id="prefabList" class="prefabs"></div>
+            <p class="hint">Clique, ou glisse sur l'écran pour placer. Une instance garde le lien (◇) : Propriétés › Prefab pour la rétablir ou mettre le modèle à jour.</p>
           </div>
         </div>
       </section>
@@ -111,6 +127,7 @@
         <button data-tab="props" class="on">Propriétés</button>
         <button data-tab="theme">Thème</button>
         <button data-tab="styles">Styles</button>
+        <button data-tab="comps" title="Composants de jeu (components.yml)">Composants</button>
         <button data-tab="yaml">YAML</button>
       </nav>
       <div class="panel-body">
@@ -139,6 +156,19 @@
             <button data-cmd="delStyle" class="icon" title="Supprimer le style">−</button>
           </div>
           <div id="styleProps"></div>
+        </div>
+        <div class="tab" data-group="right" id="tab-comps">
+          <div class="lib-bar">
+            <span id="compFile" class="file" title="Fichier des composants"></span>
+            <button data-cmd="openLib" class="small" title="Ouvrir un components.yml">Ouvrir…</button>
+            <button data-cmd="saveComps" class="small primary" title="Enregistrer components.yml">Enregistrer</button>
+          </div>
+          <p class="hint">Un composant ici = un composant dans ton code, avec le même nom et les mêmes champs. Ajoute-les ensuite à un élément dans Propriétés ; le jeu les lit avec <code>element.component("Nom")</code>.</p>
+          <div class="style-bar">
+            <input id="compFilter" type="search" placeholder="Filtrer…">
+            <button data-cmd="addComp" class="primary" title="Nouveau composant">+ Composant</button>
+          </div>
+          <div id="compList"></div>
         </div>
         <div class="tab" data-group="right" id="tab-yaml">
           <button data-cmd="applyYaml" class="full">Appliquer le YAML</button>

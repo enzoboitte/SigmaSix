@@ -1,0 +1,5 @@
+# Composants de jeu : un composant ici = un composant dans le code (même nom, mêmes champs).
+# Types : Int Float Bool String Vec2 Color Enum (Values) Image Ref (Id d'un élément).
+Components:
+  Tree:
+    Fields: {}

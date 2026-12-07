@@ -71,6 +71,26 @@ Ancien format toujours lu : une clé racine par élément (`Window:`, ou `MonNom
 | `TileSize`, `Tiles` | Tilemap = **layer plein écran** (ignore `Anchor`, `Position`, `Size`) : `Image` = tileset découpé en tuiles de `TileSize` px, `Tiles` = une ligne par rangée d'indices de tuiles (ordre de lecture du tileset), `.` = case vide. Les cases gardent leur taille (× échelle de l'UI) depuis le coin haut-gauche : un écran plus grand en montre plus, un plus petit les rogne. À placer en premier dans `Elements` pour être derrière l'interface |
 | `Z` | ordre de dessin entre frères (défaut 0, tri stable : à `Z` égal, ordre du fichier) ; plus grand = au-dessus. `draw_world_layers(origin, scale, range)` ne dessine que les éléments de premier niveau dont `Z` est dans `range`, pour intercaler la carte avec les dessins du jeu |
 | `Tooltip`, `Visible`, `Enabled`, `Closable` | divers |
+| `Components` | composants de jeu posés dans l'éditeur : `{Nom: {champ: valeur}}` (toutes les valeurs sont écrites). Lus avec `element.component("Health")?.get("Max").as_int()`, `has_component()`, ou `screen.with_component("Health")` (tous les éléments qui l'ont) |
+| `Prefab` | nom du prefab d'origine (`element.prefab`), informatif pour le jeu |
+
+## Composants et prefabs (éditeur)
+
+- `assets/ui/components.yml` : les définitions, un composant = un composant du code (même nom, mêmes champs).
+  Types de champ : `Int Float Bool String Vec2 Color Enum` (avec `Values`) `Image Ref` (Id d'un élément).
+  Onglet **Composants** de l'éditeur ; ajout sur un élément dans **Propriétés › Composants**.
+- `assets/ui/prefabs.yml` : modèles d'éléments (enfants et composants compris), onglet **Prefabs** du panneau Ajouter.
+  Une instance est une copie marquée `Prefab: Nom` : **Rétablir**, **Appliquer au prefab** (et aux autres instances), **Détacher**.
+
+```yaml
+# components.yml
+Components:
+  Health:
+    Description: Points de vie
+    Fields:
+      Max: {Type: Int, Default: 100}
+      Team: {Type: Enum, Values: [Player, Enemy], Default: Enemy}
+```
 
 ## Thème et styles
 
