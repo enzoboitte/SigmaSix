@@ -30,4 +30,6 @@ find crates -name '*.rs' -not -path '*/target/*' -exec rustfmt +nightly {} +
 # Plusieurs passes : les littéraux imbriqués ne sont modifiés qu'une fois le parent traité.
 while ast-grep scan --rule rust-format-auto.yml -U crates/ 2>&1 | grep -q '^Applied'; do :; done
 
+cargo +nightly run -q --manifest-path tools/align-eq/Cargo.toml --target-dir target/align-eq -- crates/
+
 ast-grep scan --rule rust-format.yml --interactive crates/
