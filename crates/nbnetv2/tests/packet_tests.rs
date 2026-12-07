@@ -22,13 +22,19 @@ struct TrackedComponent
 }
 
 fn tick()
-{ sleep(Duration::from_millis(1)); }
+{
+    sleep(Duration::from_millis(1));
+}
 
 fn localhost(port: u16) -> Endpoint
-{ Endpoint::from_ipv4("127.0.0.1", port).unwrap() }
+{
+    Endpoint::from_ipv4("127.0.0.1", port).unwrap()
+}
 
 fn encode_tracked(component: &TrackedComponent, packet: &mut ComponentWriter) -> bool
-{ packet.write_u32(component.value as u32) }
+{
+    packet.write_u32(component.value as u32)
+}
 
 fn decode_tracked(packet: &mut ComponentReader<'_>, component: &mut TrackedComponent) -> bool
 {
@@ -184,7 +190,9 @@ fn udp_socket_send_receive()
     for _ in 0..100
     {
         if datagram.is_some()
-        { break; }
+        {
+            break;
+        }
         tick();
         datagram = receiver.receive().unwrap();
     }
@@ -210,7 +218,9 @@ impl Relay
             if packet.sender == self.server
             {
                 if let Some(client) = self.client
-                { let _ = self.socket.send_to(client, &packet.payload); }
+                {
+                    let _ = self.socket.send_to(client, &packet.payload);
+                }
                 continue;
             }
             self.client = Some(packet.sender);
@@ -236,7 +246,8 @@ fn client_server_through_lossy_relay()
     let mut socket = UdpSocket::new();
     socket.bind(localhost(0)).unwrap();
     let relay_endpoint = localhost(socket.local_port().unwrap());
-    let mut relay = Relay {
+    let mut relay = Relay
+    {
         socket,
         server: localhost(server.local_port().unwrap()),
         client: None,
@@ -251,12 +262,16 @@ fn client_server_through_lossy_relay()
     for _ in 0..1000
     {
         if connected
-        { break; }
+        {
+            break;
+        }
         relay.pump();
         for event in server.poll().unwrap()
         {
             if event.event_type == EventType::Connected
-            { server_peer = event.peer_id; }
+            {
+                server_peer = event.peer_id;
+            }
         }
         relay.pump();
         connected |= client
@@ -266,7 +281,9 @@ fn client_server_through_lossy_relay()
             .any(|e| e.event_type == EventType::Connected);
         relay.pump();
         if !connected
-        { tick(); }
+        {
+            tick();
+        }
     }
     assert!(connected);
     assert_ne!(server_peer, 0);
@@ -284,12 +301,16 @@ fn client_server_through_lossy_relay()
     for _ in 0..1000
     {
         if reliable_messages.len() >= 2 && got_unreliable
-        { break; }
+        {
+            break;
+        }
         relay.pump();
         for event in server.poll().unwrap()
         {
             if event.event_type != EventType::Message
-            { continue; }
+            {
+                continue;
+            }
             match event.delivery
             {
                 Delivery::ReliableOrdered => reliable_messages.push(event.data),
@@ -300,7 +321,9 @@ fn client_server_through_lossy_relay()
         client.poll().unwrap();
         relay.pump();
         if reliable_messages.len() < 2 || !got_unreliable
-        { tick(); }
+        {
+            tick();
+        }
     }
     assert_eq!(reliable_messages.len(), 2);
     assert_eq!(reliable_messages[0], first_writer.data());
@@ -315,7 +338,9 @@ fn client_server_through_lossy_relay()
     for _ in 0..1000
     {
         if received_response
-        { break; }
+        {
+            break;
+        }
         relay.pump();
         received_response |= client.poll().unwrap().iter().any(|e| {
             e.event_type == EventType::Message
@@ -325,7 +350,9 @@ fn client_server_through_lossy_relay()
         server.poll().unwrap();
         relay.pump();
         if !received_response
-        { tick(); }
+        {
+            tick();
+        }
     }
     assert!(received_response);
     client.disconnect().unwrap();
@@ -338,7 +365,9 @@ fn client_server_through_lossy_relay()
     for _ in 0..1000
     {
         if reconnected
-        { break; }
+        {
+            break;
+        }
         relay.pump();
         server.poll().unwrap();
         relay.pump();
@@ -349,7 +378,9 @@ fn client_server_through_lossy_relay()
             .any(|e| e.event_type == EventType::Connected);
         relay.pump();
         if !reconnected
-        { tick(); }
+        {
+            tick();
+        }
     }
     assert!(reconnected);
     client.disconnect().unwrap();
@@ -362,7 +393,9 @@ fn client_server_through_lossy_relay()
     for _ in 0..1000
     {
         if got_rejected
-        { break; }
+        {
+            break;
+        }
         relay.pump();
         server.poll().unwrap();
         relay.pump();
@@ -373,7 +406,9 @@ fn client_server_through_lossy_relay()
             .any(|e| e.event_type == EventType::Disconnected);
         relay.pump();
         if !got_rejected
-        { tick(); }
+        {
+            tick();
+        }
     }
     assert!(got_rejected);
 }
@@ -396,7 +431,9 @@ fn counted_registry() -> (Registry, Rc<Counters>)
     let sink = Rc::clone(&counters);
     registry.set_change_listener(move |change| {
         if change.kind == ChangeKind::EntityDestroyed
-        { sink.removed.set(sink.removed.get() + 1); }
+        {
+            sink.removed.set(sink.removed.get() + 1);
+        }
     });
     (registry, counters)
 }
@@ -417,7 +454,8 @@ fn replica_client(counters: &Rc<Counters>) -> EcsReplicationClient
 
 fn keyboard(action: InputAction, code: i32) -> InputQuery
 {
-    InputQuery {
+    InputQuery
+    {
         device: InputDevice::Keyboard as u8,
         action: action as u8,
         code,
@@ -429,7 +467,9 @@ fn wait_until(mut step: impl FnMut() -> bool) -> bool
     for _ in 0..1000
     {
         if step()
-        { return true; }
+        {
+            return true;
+        }
         tick();
     }
     false
@@ -478,7 +518,9 @@ fn ecs_adapters_inputs_and_replication()
     assert!(ecs_client.send_input(&command).unwrap());
     wait_until(|| {
         if server_counters.received_commands.get() != 0
-        { return true; }
+        {
+            return true;
+        }
         ecs_server.poll(&mut server_registry).unwrap();
         ecs_client.poll(&mut client_registry, |_, _| {}).unwrap();
         server_counters.received_commands.get() != 0
@@ -605,7 +647,9 @@ fn ecs_adapters_inputs_and_replication()
     wait_until(|| {
         ecs_server.poll(&mut server_registry).unwrap();
         ecs_client
-            .poll(&mut client_registry, |r, e| { replication_client.apply(r, e); })
+            .poll(&mut client_registry, |r, e| {
+                replication_client.apply(r, e);
+            })
             .unwrap();
         replication_client.entity_for(100).is_some() && replication_client.entity_for(101).is_some()
     });
@@ -628,7 +672,9 @@ fn ecs_adapters_inputs_and_replication()
     wait_until(|| {
         ecs_server.poll(&mut server_registry).unwrap();
         ecs_client
-            .poll(&mut client_registry, |r, e| { replication_client.apply(r, e); })
+            .poll(&mut client_registry, |r, e| {
+                replication_client.apply(r, e);
+            })
             .unwrap();
         replication_client.entity_for(101).is_none()
             && state_of(&replication_client, &client_counters) == Some(vec![4, 5])
@@ -674,10 +720,14 @@ fn ecs_adapters_inputs_and_replication()
     wait_until(|| {
         ecs_server.poll(&mut server_registry).unwrap();
         ecs_client
-            .poll(&mut client_registry, |r, e| { replication_client.apply(r, e); })
+            .poll(&mut client_registry, |r, e| {
+                replication_client.apply(r, e);
+            })
             .unwrap();
         second_client
-            .poll(&mut second_registry, |r, e| { second_replication.apply(r, e); })
+            .poll(&mut second_registry, |r, e| {
+                second_replication.apply(r, e);
+            })
             .unwrap();
         second_replication.entity_for(100).is_some()
     });

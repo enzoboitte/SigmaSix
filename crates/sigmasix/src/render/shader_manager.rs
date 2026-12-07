@@ -13,7 +13,9 @@ pub struct ShaderManager
 impl ShaderManager
 {
     pub fn new() -> Self
-    { Self::default() }
+    {
+        Self::default()
+    }
 
     /// Loads a shader (vertex and/or fragment path; `None` uses raylib's default)
     /// or returns the cached one if `name` was already loaded.
@@ -53,13 +55,19 @@ impl ShaderManager
             // GetWindowHandle() returns an NSWindow* on macOS, not a GLFWwindow*.
             let window = glfwGetCurrentContext();
             if !window.is_null()
-            { glfwGetFramebufferSize(window, &mut fb_w, &mut fb_h); }
+            {
+                glfwGetFramebufferSize(window, &mut fb_w, &mut fb_h);
+            }
             ffi::GetScreenWidth()
         };
         if fb_w > 0 && screen_w > 0
-        { fb_w as f32 / screen_w as f32 }
+        {
+            fb_w as f32 / screen_w as f32
+        }
         else
-        { 1.0 }
+        {
+            1.0
+        }
     }
 
     /// Sets `uPixelScale` so screen-space shaders can convert `gl_FragCoord`.

@@ -11,19 +11,22 @@ use crate::components::{
     Sprite, Tag, Transform2D, Wall,
 };
 
-pub const GREEN: Color = Color {
+pub const GREEN: Color = Color
+{
     r: 0,
     g: 228,
     b: 48,
     a: 255,
 };
-pub const RED: Color = Color {
+pub const RED: Color = Color
+{
     r: 230,
     g: 41,
     b: 55,
     a: 255,
 };
-pub const GRAY: Color = Color {
+pub const GRAY: Color = Color
+{
     r: 130,
     g: 130,
     b: 130,
@@ -39,16 +42,22 @@ pub fn generate_uuid(prefix: &str) -> String
     for (i, c) in u.iter_mut().enumerate()
     {
         if matches!(i, 8 | 13 | 18 | 23)
-        { continue; }
+        {
+            continue;
+        }
         *c = HEX[rng.gen_range(0..16)];
     }
     u[14] = b'4';
     u[19] = HEX[rng.gen_range(8..=11)];
     let u = String::from_utf8(u.to_vec()).expect("ascii");
     if prefix.is_empty()
-    { u }
+    {
+        u
+    }
     else
-    { format!("{prefix}-{u}") }
+    {
+        format!("{prefix}-{u}")
+    }
 }
 
 pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> Entity
@@ -56,7 +65,8 @@ pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> 
     let e = r.create();
     r.add(
         e,
-        Transform2D {
+        Transform2D
+        {
             x,
             y,
             angle: 0.0,
@@ -67,7 +77,8 @@ pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> 
     r.add(e, Rigidbody::default());
     r.add(
         e,
-        Collider {
+        Collider
+        {
             w,
             h,
             ..Default::default()
@@ -81,7 +92,8 @@ pub fn make_player(r: &mut Registry, x: f32, y: f32) -> Entity
     let e = make_body(r, x, y, 32.0, 32.0, GREEN);
     r.add(
         e,
-        Tag {
+        Tag
+        {
             uuid: generate_uuid("player"),
         },
     );
@@ -90,7 +102,8 @@ pub fn make_player(r: &mut Registry, x: f32, y: f32) -> Entity
     uniforms.insert("thickness".to_string(), ShaderUniform::Float(3.0));
     r.add(
         e,
-        ShaderComponent {
+        ShaderComponent
+        {
             name: "outline".to_string(),
             uniforms,
         },
@@ -104,7 +117,8 @@ pub fn make_enemy(r: &mut Registry, x: f32, y: f32) -> Entity
     let e = make_body(r, x, y, 32.0, 32.0, RED);
     r.add(
         e,
-        Tag {
+        Tag
+        {
             uuid: generate_uuid("enemy"),
         },
     );
@@ -118,7 +132,8 @@ pub fn make_wall(r: &mut Registry, x: f32, y: f32, w: f32, h: f32) -> Entity
     let e = make_body(r, x, y, w, h, GRAY);
     r.add(
         e,
-        Tag {
+        Tag
+        {
             uuid: generate_uuid("wall"),
         },
     );
@@ -132,13 +147,15 @@ pub fn make_camera(r: &mut Registry, x: f32, y: f32, target: Entity) -> Entity
     let e = r.create();
     r.add(
         e,
-        Tag {
+        Tag
+        {
             uuid: generate_uuid("camera"),
         },
     );
     r.add(
         e,
-        Transform2D {
+        Transform2D
+        {
             x,
             y,
             angle: 0.0,
@@ -147,7 +164,8 @@ pub fn make_camera(r: &mut Registry, x: f32, y: f32, target: Entity) -> Entity
     );
     r.add(
         e,
-        FollowTarget {
+        FollowTarget
+        {
             target,
             smoothing: 0.0,
         },
@@ -160,7 +178,8 @@ pub fn make_projectile(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Colo
     let e = make_body(r, x, y, w, h, c);
     r.add(
         e,
-        Tag {
+        Tag
+        {
             uuid: generate_uuid("projectile"),
         },
     );

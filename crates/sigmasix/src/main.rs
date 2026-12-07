@@ -71,7 +71,8 @@ fn draw_frame(
 {
     unsafe {
         ffi::BeginDrawing();
-        ffi::ClearBackground(ffi::Color {
+        ffi::ClearBackground(ffi::Color
+        {
             r: 30,
             g: 30,
             b: 40,
@@ -80,24 +81,38 @@ fn draw_frame(
     }
     camera.borrow_mut().begin();
     for sys in &s.shaders_bottom
-    { sys.borrow_mut().draw(reg); }
+    {
+        sys.borrow_mut().draw(reg);
+    }
     for sys in &s.systems
-    { sys.borrow_mut().draw(reg); }
+    {
+        sys.borrow_mut().draw(reg);
+    }
     camera.borrow().end();
 
     for sys in &s.shaders
-    { sys.borrow_mut().draw(reg); }
+    {
+        sys.borrow_mut().draw(reg);
+    }
     for sys in &s.systems
-    { sys.borrow_mut().draw_ui(reg); }
+    {
+        sys.borrow_mut().draw_ui(reg);
+    }
     for sys in &s.shaders_top
-    { sys.borrow_mut().draw(reg); }
+    {
+        sys.borrow_mut().draw(reg);
+    }
 
     if pause.visible
-    { pause.draw(); }
+    {
+        pause.draw();
+    }
 
     unsafe {
         if cfg.debug.show_fps
-        { ffi::DrawFPS(10, 10); }
+        {
+            ffi::DrawFPS(10, 10);
+        }
         ffi::EndDrawing();
     }
 }
@@ -117,26 +132,36 @@ fn update_loop(
 {
     // Input
     if unsafe { ffi::IsKeyPressed(ffi::KeyboardKey::KEY_P as i32) }
-    { pause.visible = !pause.visible; }
+    {
+        pause.visible = !pause.visible;
+    }
 
     let dt = if pause.visible
-    { 0.0 }
+    {
+        0.0
+    }
     else
-    { unsafe { ffi::GetFrameTime() }.min(0.25) };
+    {
+        unsafe { ffi::GetFrameTime() }.min(0.25)
+    };
 
     // Fixed update
     *acc += dt;
     while *acc >= step
     {
         for sys in s.update_order()
-        { sys.borrow_mut().fixed_update(reg, step); }
+        {
+            sys.borrow_mut().fixed_update(reg, step);
+        }
         *acc -= step;
     }
     interpolation.borrow_mut().alpha = *acc / step;
 
     // Update
     for sys in s.update_order()
-    { sys.borrow_mut().update(reg, dt); }
+    {
+        sys.borrow_mut().update(reg, dt);
+    }
 
     // Camera follow
     if let Some(t) = reg.try_get::<Transform2D>(cam)
@@ -166,7 +191,9 @@ fn main()
 
     // ── 2. UI ───────────────────────────────────────────────────────────────
     if let Err(e) = sigma_ui::load_styles("assets/ui/styles.yml")
-    { eprintln!("UI styles: {e}"); }
+    {
+        eprintln!("UI styles: {e}");
+    }
     let mut pause = Screen::new("assets/ui/pause_menu.yml");
     pause.set_value("volume", cfg.audio.volume as f32);
     pause.visible = false;
@@ -182,7 +209,9 @@ fn main()
             .on("Quit", move |_| quit.set(true))
             .on("VolumeChanged", |e| unsafe {
                 if ffi::IsAudioDeviceReady()
-                { ffi::SetMasterVolume(e.value / 100.0); }
+                {
+                    ffi::SetMasterVolume(e.value / 100.0);
+                }
             });
     }
 
@@ -224,7 +253,8 @@ fn main()
         Rc::new(RefCell::new(PlayerUISystem::default())),
     ];
 
-    let s = Systems {
+    let s = Systems
+    {
         systems,
         shaders_bottom: vec![Rc::new(RefCell::new(DeadSystem::new(camera.clone())))],
         shaders: vec![
@@ -257,7 +287,9 @@ fn main()
             &s,
         );
         if resume.take()
-        { pause.visible = false; }
+        {
+            pause.visible = false;
+        }
     }
 
     // ── 6. Cleanup ──────────────────────────────────────────────────────────

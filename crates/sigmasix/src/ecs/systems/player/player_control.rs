@@ -14,7 +14,8 @@ use crate::ecs::systems::interpolation::render_position;
 use crate::prefabs::{make_projectile, RED};
 use crate::scene::camera::SceneCamera;
 
-const YELLOW: Color = Color {
+const YELLOW: Color = Color
+{
     r: 253,
     g: 249,
     b: 0,
@@ -22,7 +23,9 @@ const YELLOW: Color = Color {
 };
 
 fn key(k: KeyboardKey) -> i32
-{ k as i32 }
+{
+    k as i32
+}
 
 /// Player movement (arrows / WASD) -> Rigidbody velocity, mouse aiming and firing.
 #[derive(Default)]
@@ -53,13 +56,21 @@ impl System for PlayerControlSystem
         for e in r.entities_with::<Player>()
         {
             if input::is_key_pressed(r, e, key(KeyboardKey::KEY_SPACE))
-            { self.fire_requested.insert(e); }
+            {
+                self.fire_requested.insert(e);
+            }
             let delta = if input::is_key_pressed(r, e, key(KeyboardKey::KEY_H))
-            { 10 }
+            {
+                10
+            }
             else if input::is_key_pressed(r, e, key(KeyboardKey::KEY_J))
-            { -10 }
+            {
+                -10
+            }
             else
-            { 0 };
+            {
+                0
+            };
             let player = r.get::<Player>(e);
             player.health = (player.health + delta).clamp(0, 100);
         }
@@ -78,7 +89,9 @@ impl System for PlayerControlSystem
                 as f32;
             let fire = self.fire_requested.remove(&e);
             if !r.has::<Rigidbody>(e) || !r.has::<Transform2D>(e)
-            { continue; }
+            {
+                continue;
+            }
 
             let speed = r.get::<Player>(e).speed;
             let rb = r.get::<Rigidbody>(e);
@@ -95,7 +108,8 @@ impl System for PlayerControlSystem
                 let p = make_projectile(r, src.x, src.y, 8.0, 8.0, YELLOW);
                 r.add(
                     p,
-                    Transform2D {
+                    Transform2D
+                    {
                         x:     src.x,
                         y:     src.y,
                         angle: src.angle,
@@ -104,7 +118,8 @@ impl System for PlayerControlSystem
                 );
                 r.add(
                     p,
-                    Projectile {
+                    Projectile
+                    {
                         speed: 400.0,
                         life:  2.0,
                         owner: e,
@@ -112,7 +127,9 @@ impl System for PlayerControlSystem
                 );
 
                 if let Some(cam) = &self.camera
-                { cam.borrow_mut().add_shake(0.5); }
+                {
+                    cam.borrow_mut().add_shake(0.5);
+                }
             }
         }
     }
@@ -123,7 +140,9 @@ impl System for PlayerControlSystem
         for e in r.entities_with::<Player>()
         {
             if r.try_get_untracked::<Transform2D>(e).is_none()
-            { continue; }
+            {
+                continue;
+            }
             let pos = render_position(r, e);
             let mouse = self.mouse_world(r, e);
             unsafe {

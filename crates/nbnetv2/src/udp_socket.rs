@@ -17,7 +17,9 @@ pub struct Endpoint
 impl Endpoint
 {
     pub fn new(address: [u8; 4], port: u16) -> Self
-    { Self { address, port } }
+    {
+        Self { address, port }
+    }
 
     /// Parses a dotted IPv4 address (e.g. `"127.0.0.1"`).
     pub fn from_ipv4(address: &str, port: u16) -> io::Result<Self>
@@ -28,24 +30,29 @@ impl Endpoint
                 format!("Invalid IPv4 address: {address}"),
             )
         })?;
-        Ok(Self {
+        Ok(Self
+        {
             address: ip.octets(),
             port,
         })
     }
 
     fn to_socket_addr(self) -> SocketAddr
-    { SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::from(self.address), self.port)) }
+    {
+        SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::from(self.address), self.port))
+    }
 
     fn from_socket_addr(addr: SocketAddr) -> Self
     {
         match addr
         {
-            SocketAddr::V4(v4) => Self {
+            SocketAddr::V4(v4) => Self
+            {
                 address: v4.ip().octets(),
                 port:    v4.port(),
             },
-            SocketAddr::V6(v6) => Self {
+            SocketAddr::V6(v6) => Self
+            {
                 address: v6
                     .ip()
                     .to_ipv4_mapped()
@@ -60,7 +67,9 @@ impl Endpoint
 impl fmt::Display for Endpoint
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result
-    { write!(f, "{}:{}", Ipv4Addr::from(self.address), self.port) }
+    {
+        write!(f, "{}:{}", Ipv4Addr::from(self.address), self.port)
+    }
 }
 
 /// A received datagram.
@@ -82,7 +91,9 @@ pub struct UdpSocket
 impl UdpSocket
 {
     pub fn new() -> Self
-    { Self { socket: None } }
+    {
+        Self { socket: None }
+    }
 
     fn open(endpoint: Endpoint) -> io::Result<StdUdpSocket>
     {
@@ -94,7 +105,9 @@ impl UdpSocket
     fn ensure_open(&mut self) -> io::Result<&StdUdpSocket>
     {
         if self.socket.is_none()
-        { self.socket = Some(Self::open(Endpoint::default())?); }
+        {
+            self.socket = Some(Self::open(Endpoint::default())?);
+        }
         Ok(self.socket.as_ref().expect("socket opened"))
     }
 
@@ -140,7 +153,9 @@ impl UdpSocket
     {
         let Some(socket) = &self.socket
         else
-        { return Ok(None); };
+        {
+            return Ok(None);
+        };
         let mut buffer = [0u8; MAX_DATAGRAM_SIZE + 1];
         let (received, sender) = match socket.recv_from(&mut buffer)
         {
@@ -151,8 +166,11 @@ impl UdpSocket
             Err(e) => return Err(e),
         };
         if received > MAX_DATAGRAM_SIZE
-        { return Ok(None); }
-        Ok(Some(Datagram {
+        {
+            return Ok(None);
+        }
+        Ok(Some(Datagram
+        {
             sender:  Endpoint::from_socket_addr(sender),
             payload: buffer[..received].to_vec(),
         }))

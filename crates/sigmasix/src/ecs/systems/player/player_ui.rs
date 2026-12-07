@@ -18,7 +18,9 @@ impl System for PlayerUISystem
         for e in r.entities_with::<Player>()
         {
             if !r.has::<Tag>(e)
-            { continue; }
+            {
+                continue;
+            }
             let player = r.get::<Player>(e);
             let pct = player.health as f32 / player.max_health as f32;
             unsafe {

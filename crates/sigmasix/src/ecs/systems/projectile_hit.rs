@@ -26,7 +26,9 @@ impl ProjectileHitSystem
     pub const KNOCKBACK_DURATION: f32 = 0.2;
 
     pub fn new(collisions: Rc<RefCell<CollisionSystem>>, camera: Rc<RefCell<SceneCamera>>) -> Self
-    { Self { collisions, camera } }
+    {
+        Self { collisions, camera }
+    }
 }
 
 fn trace_debug(msg: String)
@@ -53,22 +55,36 @@ impl System for ProjectileHitSystem
         for event in events
         {
             if !event.began
-            { continue; }
+            {
+                continue;
+            }
 
             let (projectile, target) = if r.has::<Projectile>(event.a)
-            { (event.a, event.b) }
+            {
+                (event.a, event.b)
+            }
             else if r.has::<Projectile>(event.b)
-            { (event.b, event.a) }
+            {
+                (event.b, event.a)
+            }
             else
-            { (NULL_ENTITY, NULL_ENTITY) };
+            {
+                (NULL_ENTITY, NULL_ENTITY)
+            };
 
             if r.has::<Dead>(target)
-            { continue; }
+            {
+                continue;
+            }
             if projectile == NULL_ENTITY
-            { continue; }
+            {
+                continue;
+            }
             let owner = r.get::<Projectile>(projectile).owner;
             if owner == target
-            { continue; }
+            {
+                continue;
+            }
 
             if r.has::<Enemy>(target)
             {
@@ -86,18 +102,21 @@ impl System for ProjectileHitSystem
                     let t_owner = *r.get::<Transform2D>(owner);
 
                     let mut dead = Dead::default();
-                    dead.blood_trail.world_position = Vector3 {
+                    dead.blood_trail.world_position = Vector3
+                    {
                         x: t_target.x,
                         y: t_target.y,
                         z: 0.0,
                     };
                     dead.blood_trail.intensity = 1.0;
                     dead.blood_trail.direction = get_normalized_direction(
-                        Vector2 {
+                        Vector2
+                        {
                             x: t_owner.x,
                             y: t_owner.y,
                         },
-                        Vector2 {
+                        Vector2
+                        {
                             x: t_target.x,
                             y: t_target.y,
                         },
@@ -118,7 +137,9 @@ impl System for ProjectileHitSystem
         for projectile in projectiles_to_destroy
         {
             if r.has::<Projectile>(projectile)
-            { r.destroy(projectile); }
+            {
+                r.destroy(projectile);
+            }
         }
     }
 }

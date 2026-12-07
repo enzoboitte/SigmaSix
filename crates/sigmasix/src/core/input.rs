@@ -8,7 +8,9 @@ use raylib::ffi;
 use sigma_ecs::{Entity, InputQuery, InputValue, Registry};
 
 fn gamepad_code(gamepad: i32, low: i32) -> i32
-{ ((gamepad & 0xFFFF) << 16) | (low & 0xFFFF) }
+{
+    ((gamepad & 0xFFFF) << 16) | (low & 0xFFFF)
+}
 
 pub fn query_button(
     registry: &Registry,
@@ -19,7 +21,8 @@ pub fn query_button(
     local_value: bool,
 ) -> InputValue
 {
-    let local = InputValue {
+    let local = InputValue
+    {
         button: local_value,
         x:      0.0,
         y:      0.0,
@@ -36,7 +39,8 @@ pub fn query_value(
     local: InputValue,
 ) -> InputValue
 {
-    let query = InputQuery {
+    let query = InputQuery
+    {
         device: device as u8,
         action: action as u8,
         code,
@@ -48,7 +52,8 @@ pub fn query_value(
 
 fn scalar(v: f32) -> InputValue
 {
-    InputValue {
+    InputValue
+    {
         button: false,
         x:      v,
         y:      0.0,
@@ -57,7 +62,8 @@ fn scalar(v: f32) -> InputValue
 
 fn vec2(v: ffi::Vector2) -> InputValue
 {
-    InputValue {
+    InputValue
+    {
         button: false,
         x:      v.x,
         y:      v.y,
@@ -65,7 +71,9 @@ fn vec2(v: ffi::Vector2) -> InputValue
 }
 
 fn to_vec2(v: InputValue) -> ffi::Vector2
-{ ffi::Vector2 { x: v.x, y: v.y } }
+{
+    ffi::Vector2 { x: v.x, y: v.y }
+}
 
 // ---- Keyboard ----
 
@@ -352,10 +360,14 @@ pub fn get_mouse_position(r: &Registry, e: Entity) -> ffi::Vector2
 }
 
 pub fn get_mouse_x(r: &Registry, e: Entity) -> i32
-{ get_mouse_position(r, e).x as i32 }
+{
+    get_mouse_position(r, e).x as i32
+}
 
 pub fn get_mouse_y(r: &Registry, e: Entity) -> i32
-{ get_mouse_position(r, e).y as i32 }
+{
+    get_mouse_position(r, e).y as i32
+}
 
 pub fn get_mouse_delta(r: &Registry, e: Entity) -> ffi::Vector2
 {
@@ -413,10 +425,14 @@ pub fn get_touch_position(r: &Registry, e: Entity, index: i32) -> ffi::Vector2
 }
 
 pub fn get_touch_x(r: &Registry, e: Entity) -> i32
-{ get_touch_position(r, e, 0).x as i32 }
+{
+    get_touch_position(r, e, 0).x as i32
+}
 
 pub fn get_touch_y(r: &Registry, e: Entity) -> i32
-{ get_touch_position(r, e, 0).y as i32 }
+{
+    get_touch_position(r, e, 0).y as i32
+}
 
 pub fn get_touch_point_count(r: &Registry, e: Entity) -> i32
 {

@@ -20,7 +20,9 @@ fn write_file(path: &Path, data: &[u8]) -> bool
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty())
     {
         if fs::create_dir_all(parent).is_err()
-        { return false; }
+        {
+            return false;
+        }
     }
     fs::write(path, data).is_ok()
 }
@@ -34,7 +36,9 @@ fn encrypt_file(input: &Path, output: &Path) -> bool
         return false;
     };
     if cipher::is_encrypted(&text)
-    { return write_file(output, &text); }
+    {
+        return write_file(output, &text);
+    }
     if let Err(e) = sigma_yaml::parse_bytes(&text)
     {
         eprintln!("{} : {}", input.display(), e);
@@ -47,9 +51,13 @@ fn decrypt_file(input: &Path, output: &Path) -> bool
 {
     let Ok(data) = fs::read(input)
     else
-    { return false; };
+    {
+        return false;
+    };
     if !cipher::is_encrypted(&data)
-    { return write_file(output, &data); }
+    {
+        return write_file(output, &data);
+    }
     match cipher::decrypt(&data)
     {
         Some(plain) => write_file(output, &plain),
@@ -71,9 +79,13 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()>
         let path = entry?.path();
         let ft = fs::symlink_metadata(&path)?.file_type();
         if ft.is_dir()
-        { collect_files(&path, out)?; }
+        {
+            collect_files(&path, out)?;
+        }
         else
-        { out.push(path); }
+        {
+            out.push(path);
+        }
     }
     Ok(())
 }
@@ -89,7 +101,9 @@ fn copy_update_existing(src: &Path, dst: &Path) -> io::Result<()>
             _ => true,
         };
         if !newer
-        { return Ok(()); }
+        {
+            return Ok(());
+        }
     }
     fs::copy(src, dst).map(|_| ())
 }
@@ -111,10 +125,14 @@ fn pack(src: &Path, dst: &Path) -> io::Result<bool>
     for path in files
     {
         if !path.is_file()
-        { continue; }
+        {
+            continue;
+        }
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if ext == "psd"
-        { continue; }
+        {
+            continue;
+        }
         let rel = path.strip_prefix(src).unwrap_or(&path);
         let target = dst.join(rel);
         if ext == "yml" || ext == "yaml"
@@ -125,7 +143,9 @@ fn pack(src: &Path, dst: &Path) -> io::Result<bool>
         else
         {
             if let Some(parent) = target.parent()
-            { fs::create_dir_all(parent)?; }
+            {
+                fs::create_dir_all(parent)?;
+            }
             copy_update_existing(&path, &target)?;
         }
     }
@@ -141,12 +161,16 @@ fn main() -> ExitCode
 {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4
-    { return usage(); }
+    {
+        return usage();
+    }
     let mut i = 4;
     while i + 1 < args.len()
     {
         if args[i] == "--key"
-        { cipher::set_key(&args[i + 1]); }
+        {
+            cipher::set_key(&args[i + 1]);
+        }
         i += 2;
     }
 

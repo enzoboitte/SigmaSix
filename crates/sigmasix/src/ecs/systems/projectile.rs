@@ -20,7 +20,9 @@ impl System for ProjectileSystem
         for (e, speed) in projectiles
         {
             if !reg.has::<Transform2D>(e)
-            { continue; }
+            {
+                continue;
+            }
             let a = reg.get::<Transform2D>(e).angle * DEG2RAD;
             if reg.has::<Rigidbody>(e)
             {
@@ -31,9 +33,13 @@ impl System for ProjectileSystem
             let p = reg.get::<Projectile>(e);
             p.life -= dt;
             if p.life <= 0.0
-            { dead.push(e); }
+            {
+                dead.push(e);
+            }
         }
         for e in dead
-        { reg.destroy(e); }
+        {
+            reg.destroy(e);
+        }
     }
 }

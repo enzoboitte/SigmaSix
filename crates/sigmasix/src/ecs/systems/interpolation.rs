@@ -8,7 +8,9 @@ use crate::core::system::System;
 pub fn render_position(reg: &Registry, e: Entity) -> Vector2
 {
     if let Some(rt) = reg.try_get_untracked::<RenderTransform2D>(e)
-    { return Vector2::new(rt.x, rt.y); }
+    {
+        return Vector2::new(rt.x, rt.y);
+    }
     let t = reg.get_untracked::<Transform2D>(e);
     Vector2::new(t.x, t.y)
 }
@@ -23,7 +25,9 @@ pub struct InterpolationSystem
 impl Default for InterpolationSystem
 {
     fn default() -> Self
-    { Self { alpha: 1.0 } }
+    {
+        Self { alpha: 1.0 }
+    }
 }
 
 impl System for InterpolationSystem
@@ -34,7 +38,8 @@ impl System for InterpolationSystem
         for e in reg.entities_with::<Transform2D>()
         {
             let t = *reg.get_untracked::<Transform2D>(e);
-            let mut rt = RenderTransform2D {
+            let mut rt = RenderTransform2D
+            {
                 x:     t.x,
                 y:     t.y,
                 angle: t.angle,

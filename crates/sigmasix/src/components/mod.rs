@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use raylib::ffi::{Color, Vector2, Vector3, Vector4};
 use sigma_ecs::{Entity, NULL_ENTITY};
 
-pub const WHITE: Color = Color {
+pub const WHITE: Color = Color
+{
     r: 255,
     g: 255,
     b: 255,
@@ -56,7 +57,8 @@ impl Default for Sprite
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             color: WHITE,
             w:     32.0,
             h:     32.0,
@@ -79,7 +81,8 @@ impl Default for Rigidbody
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             vx:            0.0,
             vy:            0.0,
             mass:          1.0,
@@ -104,7 +107,8 @@ impl Default for Collider
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             w:          32.0,
             h:          32.0,
             offset_x:   0.0,
@@ -126,7 +130,8 @@ impl Default for Player
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             max_health: 100,
             health:     90,
             speed:      200.0,
@@ -146,7 +151,8 @@ impl Default for FollowTarget
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             target:    NULL_ENTITY,
             smoothing: 0.0,
         }
@@ -165,7 +171,8 @@ impl Default for Projectile
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             speed: 400.0,
             life:  2.0,
             owner: NULL_ENTITY,
@@ -185,10 +192,12 @@ impl Default for FogOfWar
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             visibility_radius: 250.0,
             feather:           70.0,
-            color:             Vector4 {
+            color:             Vector4
+            {
                 x: 0.0,
                 y: 0.0,
                 z: 0.0,
@@ -227,8 +236,10 @@ impl Default for ShaderBloodTrail
 {
     fn default() -> Self
     {
-        Self {
-            world_position: Vector3 {
+        Self
+        {
+            world_position: Vector3
+            {
                 x: 0.0,
                 y: 0.0,
                 z: 0.0,
@@ -253,7 +264,9 @@ pub struct Enemy
 impl Default for Enemy
 {
     fn default() -> Self
-    { Self { health: 100 } }
+    {
+        Self { health: 100 }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -269,7 +282,8 @@ impl Default for Dead
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             blood_trail: ShaderBloodTrail::default(),
             target:      NULL_ENTITY,
             owner:       NULL_ENTITY,

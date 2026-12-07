@@ -43,7 +43,8 @@ impl BloodVignetteSystem
                 );
             }
         }
-        Self {
+        Self
+        {
             player,
             camera,
             shader,
@@ -67,7 +68,9 @@ impl Drop for BloodVignetteSystem
 impl System for BloodVignetteSystem
 {
     fn update(&mut self, _r: &mut Registry, dt: f32)
-    { self.elapsed += dt; }
+    {
+        self.elapsed += dt;
+    }
 
     fn fixed_update(&mut self, r: &mut Registry, _dt: f32)
     {
@@ -82,7 +85,9 @@ impl System for BloodVignetteSystem
     fn draw(&mut self, r: &mut Registry)
     {
         if self.shader.id == 0 || !r.has::<Transform2D>(self.player)
-        { return; }
+        {
+            return;
+        }
 
         let (w, h) = unsafe { (ffi::GetScreenWidth(), ffi::GetScreenHeight()) };
         let shader = &self.shader;

@@ -1,0 +1,14 @@
+id: accolade-litteral
+language: Rust
+rule:
+  all:
+    - kind: struct_expression
+    - pattern: $S
+    - regex: '\A[^{\n]*\{[ \t]*\r?\n'
+transform:
+  NS:
+    replace:
+      source: $S
+      replace: '\A([^{\n]*?)[ \t]*\{'
+      by: "${1}\n{"
+fix: $NS

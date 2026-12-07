@@ -28,7 +28,9 @@ impl EventHandler for EventCollector
         event: CollisionEvent,
         _contact_pair: Option<&ContactPair>,
     )
-    { self.events.lock().unwrap().push(event); }
+    {
+        self.events.lock().unwrap().push(event);
+    }
 
     fn handle_contact_force_event(
         &self,
@@ -70,7 +72,8 @@ impl PhysicsSystem
 
     pub fn new(collisions: Rc<RefCell<CollisionSystem>>) -> Self
     {
-        Self {
+        Self
+        {
             collisions,
             gravity: vector![0.0, 9.8],
             integration_parameters: IntegrationParameters::default(),
@@ -119,21 +122,31 @@ impl PhysicsSystem
         for e in reg.entities_with::<ColliderComp>()
         {
             if !reg.has::<Transform2D>(e) || self.entity_bodies.contains_key(&e)
-            { continue; }
+            {
+                continue;
+            }
             let collider = *reg.get::<ColliderComp>(e);
             let transform = *reg.get::<Transform2D>(e);
             let has_rigidbody = reg.has::<Rigidbody>(e);
             let rb = if has_rigidbody
-            { *reg.get::<Rigidbody>(e) }
+            {
+                *reg.get::<Rigidbody>(e)
+            }
             else
-            { Rigidbody::default() };
+            {
+                Rigidbody::default()
+            };
 
             // Kinematic rigidbodies are static in the original game.
             let dynamic = has_rigidbody && !rb.is_kinematic;
             let builder = if dynamic
-            { RigidBodyBuilder::dynamic() }
+            {
+                RigidBodyBuilder::dynamic()
+            }
             else
-            { RigidBodyBuilder::fixed() };
+            {
+                RigidBodyBuilder::fixed()
+            };
             let body = builder
                 .translation(vector![transform.x / ppm, transform.y / ppm])
                 .rotation(transform.angle * DEG2RAD)
@@ -150,7 +163,9 @@ impl PhysicsSystem
                 .active_events(ActiveEvents::COLLISION_EVENTS)
                 .user_data(e as u128);
             if dynamic && half_w > 0.0 && half_h > 0.0
-            { shape = shape.density(rb.mass / (4.0 * half_w * half_h)); }
+            {
+                shape = shape.density(rb.mass / (4.0 * half_w * half_h));
+            }
             let collider_handle =
                 self.colliders
                     .insert_with_parent(shape.build(), body_handle, &mut self.bodies);
@@ -159,7 +174,8 @@ impl PhysicsSystem
             self.collider_entities.insert(collider_handle, e);
             reg.add(
                 e,
-                PreviousTransform2D {
+                PreviousTransform2D
+                {
                     x: transform.x,
                     y: transform.y,
                 },
@@ -174,7 +190,9 @@ impl PhysicsSystem
         {
             let Some(body) = self.bodies.get_mut(handle)
             else
-            { continue; };
+            {
+                continue;
+            };
 
             if reg.has::<Transform2D>(e)
             {
@@ -185,11 +203,15 @@ impl PhysicsSystem
                 let current = body.rotation().angle();
                 let diff = (current - angle).sin().atan2((current - angle).cos());
                 if diff.abs() > 1e-5
-                { body.set_rotation(Rotation::new(angle), true); }
+                {
+                    body.set_rotation(Rotation::new(angle), true);
+                }
             }
 
             if !reg.has::<Rigidbody>(e) || !body.is_dynamic()
-            { continue; }
+            {
+                continue;
+            }
             let rb = *reg.get::<Rigidbody>(e);
             body.set_linvel(vector![rb.vx / ppm, rb.vy / ppm], true);
             body.set_gravity_scale(rb.gravity_scale, true);
@@ -204,9 +226,13 @@ impl PhysicsSystem
         {
             let Some(body) = self.bodies.get(handle)
             else
-            { continue; };
+            {
+                continue;
+            };
             if !reg.has::<Transform2D>(e)
-            { continue; }
+            {
+                continue;
+            }
             let position = body.translation();
             let transform = reg.get::<Transform2D>(e);
             transform.x = position.x * ppm;
@@ -230,12 +256,16 @@ impl PhysicsSystem
         {
             let (h1, h2) = (event.collider1(), event.collider2());
             if self.colliders.contains(h1) && self.colliders.contains(h2)
-            { collisions.feed(event, &self.colliders, &self.bodies); }
+            {
+                collisions.feed(event, &self.colliders, &self.bodies);
+            }
             else if let (Some(&a), Some(&b)) = (
                 self.collider_entities.get(&h1),
                 self.collider_entities.get(&h2),
             )
-            { collisions.record(a, b, event.started()); }
+            {
+                collisions.record(a, b, event.started());
+            }
         }
         let colliders = &self.colliders;
         self.collider_entities.retain(|h, _| colliders.contains(*h));

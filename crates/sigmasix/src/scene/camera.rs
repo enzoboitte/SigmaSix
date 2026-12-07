@@ -30,7 +30,8 @@ impl Default for SceneCamera
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             x:             0.0,
             y:             0.0,
             z:             0.0,
@@ -47,12 +48,14 @@ impl Default for SceneCamera
 
 fn zero_camera() -> Camera3D
 {
-    let v = Vector3 {
+    let v = Vector3
+    {
         x: 0.0,
         y: 0.0,
         z: 0.0,
     };
-    Camera3D {
+    Camera3D
+    {
         position:   v,
         target:     v,
         up:         v,
@@ -64,7 +67,9 @@ fn zero_camera() -> Camera3D
 impl SceneCamera
 {
     pub fn new() -> Self
-    { Self::default() }
+    {
+        Self::default()
+    }
 
     pub fn look_at(&mut self, px: f32, py: f32)
     {
@@ -76,30 +81,42 @@ impl SceneCamera
     pub fn base_camera_3d(&self) -> Camera3D
     {
         let fovy = if self.perspective
-        { self.fov }
+        {
+            self.fov
+        }
         else
-        { screen_height() / self.zoom };
-        Camera3D {
-            position: Vector3 {
+        {
+            screen_height() / self.zoom
+        };
+        Camera3D
+        {
+            position: Vector3
+            {
                 x: self.x,
                 y: self.y,
                 z: -self.z - self.distance,
             },
-            target: Vector3 {
+            target: Vector3
+            {
                 x: self.x,
                 y: self.y,
                 z: -self.z,
             },
-            up: Vector3 {
+            up: Vector3
+            {
                 x: 0.0,
                 y: -1.0,
                 z: 0.0,
             },
             fovy,
             projection: if self.perspective
-            { CameraProjection::CAMERA_PERSPECTIVE as i32 }
+            {
+                CameraProjection::CAMERA_PERSPECTIVE as i32
+            }
             else
-            { CameraProjection::CAMERA_ORTHOGRAPHIC as i32 },
+            {
+                CameraProjection::CAMERA_ORTHOGRAPHIC as i32
+            },
         }
     }
 
@@ -121,7 +138,9 @@ impl SceneCamera
 
             self.shake_time -= 1.0 / 60.0;
             if self.shake_time < 0.0
-            { self.shake_time = 0.0; }
+            {
+                self.shake_time = 0.0;
+            }
         }
 
         self.active_camera = cam;
@@ -135,7 +154,9 @@ impl SceneCamera
 
     /// World -> screen projection, including the current frame's shake.
     pub fn world_to_screen(&self, position: Vector3) -> Vector2
-    { unsafe { ffi::GetWorldToScreen(position, self.active_camera) } }
+    {
+        unsafe { ffi::GetWorldToScreen(position, self.active_camera) }
+    }
 
     /// Screen -> world position (layer z=0, ortho only).
     pub fn screen_to_world(&self, s: Vector2) -> Vector2
@@ -149,7 +170,8 @@ impl SceneCamera
     {
         let view_h = sh / self.zoom;
         let view_w = sw / self.zoom;
-        Vector2 {
+        Vector2
+        {
             x: self.x + (s.x - sw / 2.0) * (view_w / sw),
             y: self.y + (s.y - sh / 2.0) * (view_h / sh),
         }
@@ -157,22 +179,30 @@ impl SceneCamera
 
     /// Layer z -> GPU depth (bigger z = closer to the camera).
     pub fn depth(layer: f32) -> f32
-    { -layer }
+    {
+        -layer
+    }
 
     pub fn add_shake(&mut self, intensity: f32)
     {
         if intensity <= 0.0
-        { return; }
+        {
+            return;
+        }
         self.shake_max = intensity;
         self.shake_time = intensity;
     }
 }
 
 fn screen_width() -> f32
-{ unsafe { ffi::GetScreenWidth() as f32 } }
+{
+    unsafe { ffi::GetScreenWidth() as f32 }
+}
 
 fn screen_height() -> f32
-{ unsafe { ffi::GetScreenHeight() as f32 } }
+{
+    unsafe { ffi::GetScreenHeight() as f32 }
+}
 
 #[cfg(test)]
 mod tests

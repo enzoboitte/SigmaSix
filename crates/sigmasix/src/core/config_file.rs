@@ -16,7 +16,8 @@ impl Default for SigmaConfigDebug
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             show_fps: false,
             log_lvl:  7,
         }
@@ -36,7 +37,8 @@ impl Default for SigmaConfigWindow
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             width:  800,
             height: 600,
             title:  "Sigmasix".to_string(),
@@ -55,7 +57,9 @@ pub struct SigmaConfigAudio
 impl Default for SigmaConfigAudio
 {
     fn default() -> Self
-    { Self { volume: 80 } }
+    {
+        Self { volume: 80 }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -96,7 +100,8 @@ impl ConfigFile
                 (Node::default(), false, e)
             }
         };
-        Self {
+        Self
+        {
             data: Self::from_node(&doc),
             ok,
             error,

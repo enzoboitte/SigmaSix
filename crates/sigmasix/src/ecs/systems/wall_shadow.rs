@@ -27,7 +27,9 @@ impl WallShadowSystem
 {
     pub fn new(player: Entity, camera: Rc<RefCell<SceneCamera>>) -> Self
     {
-        let shader = unsafe { ffi::LoadShader(std::ptr::null(), c"assets/shaders/wall_shadows.fs".as_ptr()) };
+        let shader = unsafe {
+            ffi::LoadShader(std::ptr::null(), c"assets/shaders/wall_shadows.fs".as_ptr())
+        };
         if shader.id == 0
         {
             unsafe {
@@ -37,7 +39,8 @@ impl WallShadowSystem
                 );
             }
         }
-        Self {
+        Self
+        {
             player,
             camera,
             shader,
@@ -61,11 +64,14 @@ impl System for WallShadowSystem
     fn draw(&mut self, r: &mut Registry)
     {
         if self.shader.id == 0 || !r.has::<Transform2D>(self.player)
-        { return; }
+        {
+            return;
+        }
 
         let camera = self.camera.borrow();
         let p = render_position(r, self.player);
-        let player_screen = camera.world_to_screen(Vector3 {
+        let player_screen = camera.world_to_screen(Vector3
+        {
             x: p.x,
             y: p.y,
             z: 0.0,
@@ -80,13 +86,18 @@ impl System for WallShadowSystem
         for e in entities
         {
             if count >= MAX_WALLS
-            { break; }
+            {
+                break;
+            }
             if !r.has::<Transform2D>(e) || !r.has::<Collider>(e)
-            { continue; }
+            {
+                continue;
+            }
             let angle = r.get_untracked::<Transform2D>(e).angle;
             let c = *r.get_untracked::<Collider>(e);
             let pos = render_position(r, e);
-            let screen = camera.world_to_screen(Vector3 {
+            let screen = camera.world_to_screen(Vector3
+            {
                 x: pos.x + c.offset_x,
                 y: pos.y + c.offset_y,
                 z: 0.0,

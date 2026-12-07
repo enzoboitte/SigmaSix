@@ -43,7 +43,8 @@ impl DeadSystem
             let img = ffi::GenImageColor(1, 1, WHITE);
             let white = ffi::LoadTextureFromImage(img);
             ffi::UnloadImage(img);
-            Self {
+            Self
+            {
                 camera,
                 shader,
                 white,
@@ -58,9 +59,13 @@ impl Drop for DeadSystem
     {
         unsafe {
             if self.shader.id != 0
-            { ffi::UnloadShader(self.shader); }
+            {
+                ffi::UnloadShader(self.shader);
+            }
             if self.white.id != 0
-            { ffi::UnloadTexture(self.white); }
+            {
+                ffi::UnloadTexture(self.white);
+            }
         }
     }
 }
@@ -70,7 +75,9 @@ impl System for DeadSystem
     fn draw(&mut self, r: &mut Registry)
     {
         if self.shader.id == 0
-        { return; }
+        {
+            return;
+        }
         let shader = self.shader;
         let white = self.white;
 
@@ -100,19 +107,22 @@ impl System for DeadSystem
                 // World quad centred on the impact position.
                 ffi::DrawTexturePro(
                     white,
-                    Rectangle {
+                    Rectangle
+                    {
                         x:      0.0,
                         y:      0.0,
                         width:  1.0,
                         height: 1.0,
                     },
-                    Rectangle {
+                    Rectangle
+                    {
                         x:      bt.world_position.x,
                         y:      bt.world_position.y,
                         width:  BLOOD_TRAIL_QUAD_SIZE,
                         height: BLOOD_TRAIL_QUAD_SIZE,
                     },
-                    Vector2 {
+                    Vector2
+                    {
                         x: BLOOD_TRAIL_QUAD_SIZE * 0.5,
                         y: BLOOD_TRAIL_QUAD_SIZE * 0.5,
                     },
@@ -162,10 +172,14 @@ impl System for DeadSystem
             let dead = r.get::<Dead>(e);
             dead.blood_trail.age += dt;
             if dead.blood_trail.age >= BLOOD_TRAIL_MAX_LIFE
-            { to_destroy.push(e); }
+            {
+                to_destroy.push(e);
+            }
         }
 
         for e in to_destroy
-        { r.destroy(e); }
+        {
+            r.destroy(e);
+        }
     }
 }

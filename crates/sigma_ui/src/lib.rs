@@ -42,7 +42,8 @@ use sigma_yaml::Node;
 
 const MAX_CONTROLS: i32 = 16;
 const MAX_PROPS_BASE: i32 = 16;
-const WHITE: Color = Color {
+const WHITE: Color = Color
+{
     r: 255,
     g: 255,
     b: 255,
@@ -123,7 +124,8 @@ impl Default for Element
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             r#type:     String::new(),
             id:         String::new(),
             text:       String::new(),
@@ -148,7 +150,8 @@ impl Default for Element
             tiles:      Vec::new(),
             tint:       WHITE,
             buffer:     Vec::new(),
-            bounds:     Rectangle {
+            bounds:     Rectangle
+            {
                 x:      0.0,
                 y:      0.0,
                 width:  0.0,
@@ -164,7 +167,9 @@ impl Element
     fn set_buffer(&mut self, t: &str)
     {
         if self.buffer.is_empty()
-        { return; }
+        {
+            return;
+        }
         self.buffer.fill(0);
         let n = t.len().min(self.buffer.len() - 1);
         self.buffer[..n].copy_from_slice(&t.as_bytes()[..n]);
@@ -214,10 +219,14 @@ thread_local! {
 }
 
 fn cstr(s: &str) -> CString
-{ CString::new(s.replace('\0', "")).unwrap_or_default() }
+{
+    CString::new(s.replace('\0', "")).unwrap_or_default()
+}
 
 fn opt_ptr(s: &Option<CString>) -> *const c_char
-{ s.as_ref().map_or(ptr::null(), |c| c.as_ptr()) }
+{
+    s.as_ref().map_or(ptr::null(), |c| c.as_ptr())
+}
 
 fn warn(msg: &str)
 {
@@ -242,20 +251,30 @@ fn vec2(n: &Node, def: Vector2) -> Vector2
 {
     let v = n.as_floats();
     if v.len() >= 2
-    { Vector2 { x: v[0], y: v[1] } }
+    {
+        Vector2 { x: v[0], y: v[1] }
+    }
     else
-    { def }
+    {
+        def
+    }
 }
 
 fn color(n: &Node) -> u32
 {
     let mut s = n.as_string();
     if s.is_empty()
-    { return 0; }
+    {
+        return 0;
+    }
     if s.starts_with('#')
-    { s.remove(0); }
+    {
+        s.remove(0);
+    }
     if s.len() == 6
-    { s.push_str("ff"); }
+    {
+        s.push_str("ff");
+    }
     u32::from_str_radix(&s, 16).unwrap_or(0)
 }
 
@@ -304,7 +323,9 @@ fn property(key: &str) -> i32
         for (p, part) in ["Border", "Base", "Text"].iter().enumerate()
         {
             if key == format!("{part}Color{state}")
-            { return (p + 3 * st) as i32; }
+            {
+                return (p + 3 * st) as i32;
+            }
         }
     }
     -1
@@ -312,12 +333,15 @@ fn property(key: &str) -> i32
 
 fn parse_style(n: &Node) -> Style
 {
-    let mut s = Style {
+    let mut s = Style
+    {
         radius: -1.0,
         ..Default::default()
     };
     if !n.is_map()
-    { return s; }
+    {
+        return s;
+    }
     for (key, v) in n.keys().iter().zip(n.items())
     {
         match key.as_str()
@@ -330,9 +354,13 @@ fn parse_style(n: &Node) -> Style
             {
                 let p = property(key);
                 if p < 0
-                { continue; }
+                {
+                    continue;
+                }
                 let value = if key.contains("Color")
-                { color(v) as i32 }
+                {
+                    color(v) as i32
+                }
                 else if p == TEXT_ALIGNMENT
                 {
                     match v.as_string().as_str()
@@ -344,7 +372,9 @@ fn parse_style(n: &Node) -> Style
                     }
                 }
                 else
-                { v.as_int() as i32 };
+                {
+                    v.as_int() as i32
+                };
                 s.props.push((p, value));
             }
         }
@@ -356,7 +386,9 @@ fn parse_style(n: &Node) -> Style
 fn read_styles(styles: &Node, dir: &str)
 {
     if !styles.is_map()
-    { return; }
+    {
+        return;
+    }
     let parsed: Vec<(String, Style)> = styles
         .keys()
         .iter()
@@ -364,7 +396,9 @@ fn read_styles(styles: &Node, dir: &str)
         .map(|(k, v)| {
             let mut s = parse_style(v);
             if !s.font.is_empty()
-            { s.font = format!("{dir}{}", s.font); }
+            {
+                s.font = format!("{dir}{}", s.font);
+            }
             (k.clone(), s)
         })
         .collect();
@@ -375,11 +409,15 @@ fn read_styles(styles: &Node, dir: &str)
 fn style_font(path: &str, size: i32) -> Option<ffi::Font>
 {
     if let Some(f) = G.with(|g| g.borrow().fonts.get(path).copied())
-    { return (f.texture.id != 0).then_some(f); }
+    {
+        return (f.texture.id != 0).then_some(f);
+    }
     let c = cstr(path);
     let f = unsafe { ffi::LoadFontEx(c.as_ptr(), size.max(16) * 2, ptr::null_mut(), 0) };
     if f.texture.id == 0
-    { warn(&format!("UI: police introuvable '{path}'")); }
+    {
+        warn(&format!("UI: police introuvable '{path}'"));
+    }
     G.with(|g| g.borrow_mut().fonts.insert(path.to_string(), f));
     (f.texture.id != 0).then_some(f)
 }
@@ -405,7 +443,8 @@ impl StyleScope
                 (g.text_size, g.style_radius, g.radius),
             )
         });
-        let mut scope = Self {
+        let mut scope = Self
+        {
             text_size:    prev.0,
             style_radius: prev.1,
             radius:       prev.2,
@@ -418,16 +457,26 @@ impl StyleScope
             if let Some(s) = &style
             {
                 if s.text_size != 0
-                { g.text_size = s.text_size; }
+                {
+                    g.text_size = s.text_size;
+                }
                 if s.radius >= 0.0
-                { g.style_radius = s.radius; }
+                {
+                    g.style_radius = s.radius;
+                }
             }
             let r = if g.style_radius >= 0.0
-            { g.style_radius }
+            {
+                g.style_radius
+            }
             else if g.theme_radius[c as usize] >= 0.0
-            { g.theme_radius[c as usize] }
+            {
+                g.theme_radius[c as usize]
+            }
             else
-            { g.theme_radius[DEFAULT as usize] };
+            {
+                g.theme_radius[DEFAULT as usize]
+            };
             g.radius = scale * r;
             g.text_size
         });
@@ -435,7 +484,9 @@ impl StyleScope
         if let Some(s) = &style
         {
             for &(p, v) in &s.props
-            { scope.set(if p >= MAX_PROPS_BASE { DEFAULT } else { c }, p, v); }
+            {
+                scope.set(if p >= MAX_PROPS_BASE { DEFAULT } else { c }, p, v);
+            }
             if let Some(f) = (!s.font.is_empty())
                 .then(|| style_font(&s.font, text_size))
                 .flatten()
@@ -456,7 +507,9 @@ impl StyleScope
             if c == DEFAULT && p < MAX_PROPS_BASE
             {
                 for k in 1..MAX_CONTROLS
-                { self.saved.push((k, p, ffi::GuiGetStyle(k, p))); }
+                {
+                    self.saved.push((k, p, ffi::GuiGetStyle(k, p)));
+                }
             }
             self.saved.push((c, p, ffi::GuiGetStyle(c, p)));
             ffi::GuiSetStyle(c, p, v);
@@ -506,20 +559,30 @@ fn blocks_mouse(e: &Element) -> bool
 fn hit_test(e: &Element, mouse: Vector2, dropdowns: bool, hit: &mut usize)
 {
     if !e.visible
-    { return; }
+    {
+        return;
+    }
     if (e.r#type == "Dropdown") == dropdowns
         && blocks_mouse(e)
         && unsafe { ffi::CheckCollisionPointRec(mouse, e.bounds) }
-    { *hit = e as *const Element as usize; }
+    {
+        *hit = e as *const Element as usize;
+    }
     for c in &e.children
-    { hit_test(c, mouse, dropdowns, hit); }
+    {
+        hit_test(c, mouse, dropdowns, hit);
+    }
 }
 
 fn element_at<'a>(root: &'a Element, path: &[usize]) -> Option<&'a Element>
-{ path.iter().try_fold(root, |e, &i| e.children.get(i)) }
+{
+    path.iter().try_fold(root, |e, &i| e.children.get(i))
+}
 
 fn element_at_mut<'a>(root: &'a mut Element, path: &[usize]) -> Option<&'a mut Element>
-{ path.iter().try_fold(root, |e, &i| e.children.get_mut(i)) }
+{
+    path.iter().try_fold(root, |e, &i| e.children.get_mut(i))
+}
 
 // ---------------------------------------------------------------------------------------------
 // Public API
@@ -530,7 +593,9 @@ pub fn apply_theme(theme: &Node, dir: &str)
     let apply = |name: &str, node: &Node| {
         let c = control(name);
         if c < 0
-        { return warn(&format!("UI: composant de thème inconnu '{name}'")); }
+        {
+            return warn(&format!("UI: composant de thème inconnu '{name}'"));
+        }
         let s = parse_style(node);
         unsafe {
             if !s.file.is_empty()
@@ -539,12 +604,18 @@ pub fn apply_theme(theme: &Node, dir: &str)
                 ffi::GuiLoadStyle(f.as_ptr());
             }
             for &(p, v) in &s.props
-            { ffi::GuiSetStyle(if p >= MAX_PROPS_BASE { DEFAULT } else { c }, p, v); }
+            {
+                ffi::GuiSetStyle(if p >= MAX_PROPS_BASE { DEFAULT } else { c }, p, v);
+            }
             if s.text_size != 0
-            { ffi::GuiSetStyle(DEFAULT, TEXT_SIZE, s.text_size); }
+            {
+                ffi::GuiSetStyle(DEFAULT, TEXT_SIZE, s.text_size);
+            }
         }
         if s.radius >= 0.0
-        { G.with(|g| g.borrow_mut().theme_radius[c as usize] = s.radius); }
+        {
+            G.with(|g| g.borrow_mut().theme_radius[c as usize] = s.radius);
+        }
         if !s.font.is_empty()
         {
             let old = G.with(|g| g.borrow_mut().font.take());
@@ -552,7 +623,9 @@ pub fn apply_theme(theme: &Node, dir: &str)
                 if let Some(f) = old
                 {
                     if f.texture.id != 0
-                    { ffi::UnloadFont(f); }
+                    {
+                        ffi::UnloadFont(f);
+                    }
                 }
                 let path = cstr(&format!("{dir}{}", s.font));
                 let font = ffi::LoadFontEx(
@@ -567,13 +640,17 @@ pub fn apply_theme(theme: &Node, dir: &str)
         }
     };
     if theme.has("Default")
-    { apply("Default", theme.get("Default")); }
+    {
+        apply("Default", theme.get("Default"));
+    }
     if theme.is_map()
     {
         for (k, v) in theme.keys().iter().zip(theme.items())
         {
             if k != "Default"
-            { apply(k, v); }
+            {
+                apply(k, v);
+            }
         }
     }
 }
@@ -584,14 +661,20 @@ pub fn load_styles(path: &str) -> Result<(), String>
 {
     let doc = sigma_yaml::load_file(path)?;
     if doc.has("Theme")
-    { apply_theme(doc.get("Theme"), &dir_of(path)); }
+    {
+        apply_theme(doc.get("Theme"), &dir_of(path));
+    }
     if doc.has("Styles") || !doc.has("Theme")
     {
         read_styles(
             if doc.has("Styles")
-            { doc.get("Styles") }
+            {
+                doc.get("Styles")
+            }
             else
-            { &doc },
+            {
+                &doc
+            },
             &dir_of(path),
         );
     }
@@ -613,10 +696,14 @@ impl Ctx<'_>
     fn fire(&mut self, e: &mut Element)
     {
         if e.action.is_empty()
-        { return; }
+        {
+            return;
+        }
         self.fired.insert(e.action.clone());
         if let Some(h) = self.handlers.get_mut(&e.action)
-        { h(e); }
+        {
+            h(e);
+        }
     }
 }
 
@@ -639,7 +726,8 @@ impl Default for Screen
 {
     fn default() -> Self
     {
-        Self {
+        Self
+        {
             visible:    true,
             root:       Element::default(),
             dir:        String::new(),
@@ -674,7 +762,9 @@ impl Screen
     {
         let mut s = Self::default();
         if let Err(e) = s.load(path)
-        { warn(&format!("UI: {e}")); }
+        {
+            warn(&format!("UI: {e}"));
+        }
         s
     }
 
@@ -682,14 +772,17 @@ impl Screen
     {
         let doc = sigma_yaml::load_file(path)?;
         self.dir = dir_of(path);
-        self.root = Element {
+        self.root = Element
+        {
             r#type: "Container".into(),
             ..Default::default()
         };
         self.hit = 0;
         self.late.clear();
         if !doc.is_map()
-        { return Ok(()); }
+        {
+            return Ok(());
+        }
         for (key, node) in doc.keys().iter().zip(doc.items())
         {
             match key.as_str()
@@ -726,7 +819,8 @@ impl Screen
 
     fn parse_element(&mut self, n: &Node, ty: &str) -> Element
     {
-        let mut e = Element {
+        let mut e = Element
+        {
             r#type: n.get("Type").as_string_or(ty),
             id: n.get("Id").as_string(),
             text: n.get("Text").as_string_or(&n.get("Title").as_string()),
@@ -755,9 +849,13 @@ impl Screen
             % 9) as i32;
         let tint = color(n.get("Tint"));
         e.tint = if tint != 0
-        { unsafe { ffi::GetColor(tint) } }
+        {
+            unsafe { ffi::GetColor(tint) }
+        }
         else
-        { WHITE };
+        {
+            WHITE
+        };
         if e.r#type == "TextBox"
         {
             e.buffer = vec![0; n.get("MaxLength").as_int_or(64).max(0) as usize + 1];
@@ -793,32 +891,46 @@ impl Screen
 
     /// True if `action` fired during the last `draw()`.
     pub fn triggered(&self, action: &str) -> bool
-    { self.fired.contains(action) }
+    {
+        self.fired.contains(action)
+    }
 
     pub fn find(&mut self, id: &str) -> Option<&mut Element>
     {
         fn search<'a>(e: &'a mut Element, id: &str) -> Option<&'a mut Element>
         {
             if e.id == id
-            { return Some(e); }
+            {
+                return Some(e);
+            }
             e.children.iter_mut().find_map(|c| search(c, id))
         }
         if id.is_empty()
-        { None }
+        {
+            None
+        }
         else
-        { search(&mut self.root, id) }
+        {
+            search(&mut self.root, id)
+        }
     }
 
     pub fn value(&mut self, id: &str) -> f32
-    { self.find(id).map_or(0.0, |e| e.value) }
+    {
+        self.find(id).map_or(0.0, |e| e.value)
+    }
 
     pub fn text(&mut self, id: &str) -> String
-    { self.find(id).map_or_else(String::new, |e| e.text.clone()) }
+    {
+        self.find(id).map_or_else(String::new, |e| e.text.clone())
+    }
 
     pub fn set_value(&mut self, id: &str, v: f32)
     {
         if let Some(e) = self.find(id)
-        { e.value = v; }
+        {
+            e.value = v;
+        }
     }
 
     pub fn set_text(&mut self, id: &str, t: &str)
@@ -833,7 +945,9 @@ impl Screen
     pub fn set_visible(&mut self, id: &str, v: bool)
     {
         if let Some(e) = self.find(id)
-        { e.visible = v; }
+        {
+            e.visible = v;
+        }
     }
 
     /// Draws the screen and fires actions. Call between BeginDrawing() and EndDrawing().
@@ -841,10 +955,13 @@ impl Screen
     {
         self.fired.clear();
         if !self.visible
-        { return; }
+        {
+            return;
+        }
         let (sw, sh) = unsafe { (ffi::GetScreenWidth() as f32, ffi::GetScreenHeight() as f32) };
         let mut scale = 1.0;
-        let mut area = Rectangle {
+        let mut area = Rectangle
+        {
             x:      0.0,
             y:      0.0,
             width:  sw,
@@ -857,20 +974,23 @@ impl Screen
             scale = (sw / r.x).min(sh / r.y);
             if self.scale_mode == 1
             {
-                area = Rectangle {
+                area = Rectangle
+                {
                     x:      0.0,
                     y:      0.0,
                     width:  r.x,
                     height: r.y,
                 };
-                offset = Vector2 {
+                offset = Vector2
+                {
                     x: (sw - r.x * scale) / 2.0,
                     y: (sh - r.y * scale) / 2.0,
                 };
             }
             else
             {
-                area = Rectangle {
+                area = Rectangle
+                {
                     x:      0.0,
                     y:      0.0,
                     width:  sw / scale,
@@ -890,7 +1010,9 @@ impl Screen
             G.with(|g| g.borrow_mut().text_size = ts);
             ffi::GuiEnableTooltip();
             if dropdown_open
-            { ffi::GuiLock(); }
+            {
+                ffi::GuiLock();
+            }
         }
         layout(&mut self.root, area, scale, self.offset, &self.textures);
         // Frozen while the button is held: a drag (slider...) does not move to the hovered element.
@@ -903,7 +1025,8 @@ impl Screen
                 hit_test(&self.root, m, true, &mut self.hit);
             }
         }
-        let mut ctx = Ctx {
+        let mut ctx = Ctx
+        {
             textures: &self.textures,
             handlers: &mut self.handlers,
             fired:    &mut self.fired,
@@ -921,7 +1044,9 @@ impl Screen
         {
             let Some(e) = element_at_mut(&mut self.root, path)
             else
-            { continue; };
+            {
+                continue;
+            };
             let _style = StyleScope::new(e, scale);
             let mut active = e.value as i32;
             let items = cstr(&e.items.join(";"));
@@ -931,11 +1056,15 @@ impl Screen
                     && !ffi::GuiIsLocked()
                     && ffi::CheckCollisionPointRec(ffi::GetMousePosition(), e.bounds);
                 if covered
-                { ffi::GuiLock(); }
+                {
+                    ffi::GuiLock();
+                }
                 let toggled =
                     ffi::GuiDropdownBox(e.bounds, items.as_ptr(), &mut active, e.edit) != 0;
                 if covered
-                { ffi::GuiUnlock(); }
+                {
+                    ffi::GuiUnlock();
+                }
                 if toggled
                 {
                     e.edit = !e.edit;
@@ -963,7 +1092,8 @@ fn layout(
     if e.r#type == "Tilemap"
     {
         let r = parent;
-        e.bounds = Rectangle {
+        e.bounds = Rectangle
+        {
             x:      offset.x + r.x * scale,
             y:      offset.y + r.y * scale,
             width:  r.width * scale,
@@ -983,7 +1113,8 @@ fn layout(
         let text_size = unsafe { ffi::GuiGetStyle(DEFAULT, TEXT_SIZE) }.max(style_ts);
         size = match e.r#type.as_str()
         {
-            "Container" | "Window" | "Panel" => Vector2 {
+            "Container" | "Window" | "Panel" => Vector2
+            {
                 x: parent.width,
                 y: parent.height,
             },
@@ -994,10 +1125,13 @@ fn layout(
                     .then(|| style_font(&style_font_path, text_size))
                     .flatten();
                 let font = font.unwrap_or_else(|| unsafe { ffi::GuiGetFont() });
-                let spacing = unsafe { ffi::GuiGetStyle(DEFAULT, ffi::GuiDefaultProperty::TEXT_SPACING as i32) } as f32;
+                let spacing = unsafe {
+                    ffi::GuiGetStyle(DEFAULT, ffi::GuiDefaultProperty::TEXT_SPACING as i32)
+                } as f32;
                 let w =
                     unsafe { ffi::MeasureTextEx(font, t.as_ptr(), text_size as f32, spacing) }.x;
-                Vector2 {
+                Vector2
+                {
                     x: w + 8.0,
                     y: text_size as f32 + 8.0,
                 }
@@ -1006,7 +1140,8 @@ fn layout(
             "Image" if textures.contains_key(&e.image) =>
             {
                 let t = &textures[&e.image];
-                Vector2 {
+                Vector2
+                {
                     x: t.width as f32,
                     y: t.height as f32,
                 }
@@ -1016,20 +1151,24 @@ fn layout(
     }
     let ax = (e.anchor % 3) as f32 / 2.0;
     let ay = (e.anchor / 3) as f32 / 2.0;
-    let r = Rectangle {
+    let r = Rectangle
+    {
         x:      parent.x + parent.width * ax - size.x * ax + e.pos.x,
         y:      parent.y + parent.height * ay - size.y * ay + e.pos.y,
         width:  size.x,
         height: size.y,
     };
-    e.bounds = Rectangle {
+    e.bounds = Rectangle
+    {
         x:      offset.x + r.x * scale,
         y:      offset.y + r.y * scale,
         width:  r.width * scale,
         height: r.height * scale,
     };
     for c in &mut e.children
-    { layout(c, r, scale, offset, textures); }
+    {
+        layout(c, r, scale, offset, textures);
+    }
 }
 
 // Emulates the C++ rounded-rectangle hook for buttons: draws the rounded frame, then the raygui
@@ -1039,34 +1178,48 @@ unsafe fn rounded_button(b: Rectangle, text: *const c_char) -> bool
     let radius = G.with(|g| g.borrow().radius);
     let side = b.width.min(b.height);
     if radius <= 0.0 || side <= 0.0
-    { return ffi::GuiButton(b, text) != 0; }
+    {
+        return ffi::GuiButton(b, text) != 0;
+    }
     let mut state = ffi::GuiGetState();
     if state != STATE_DISABLED
         && !ffi::GuiIsLocked()
         && ffi::CheckCollisionPointRec(ffi::GetMousePosition(), b)
     {
         state = if ffi::IsMouseButtonDown(MOUSE_LEFT)
-        { STATE_PRESSED }
+        {
+            STATE_PRESSED
+        }
         else
-        { STATE_FOCUSED };
+        {
+            STATE_FOCUSED
+        };
     }
     let roundness = (2.0 * radius / side).min(1.0);
     let border = ffi::GuiGetStyle(BUTTON, BORDER_WIDTH);
     let border_color = ffi::GetColor(ffi::GuiGetStyle(BUTTON, 3 * state) as u32);
     let base_color = ffi::GetColor(ffi::GuiGetStyle(BUTTON, 1 + 3 * state) as u32);
     if base_color.a != 0
-    { ffi::DrawRectangleRounded(b, roundness, 8, base_color); }
+    {
+        ffi::DrawRectangleRounded(b, roundness, 8, base_color);
+    }
     if border > 0 && border_color.a != 0
-    { ffi::DrawRectangleRoundedLinesEx(b, roundness, 8, border as f32, border_color); }
+    {
+        ffi::DrawRectangleRoundedLinesEx(b, roundness, 8, border as f32, border_color);
+    }
     let saved: Vec<(i32, i32)> = (0..4)
         .flat_map(|s| [3 * s, 1 + 3 * s])
         .map(|p| (p, ffi::GuiGetStyle(BUTTON, p)))
         .collect();
     for &(p, _) in &saved
-    { ffi::GuiSetStyle(BUTTON, p, 0); }
+    {
+        ffi::GuiSetStyle(BUTTON, p, 0);
+    }
     let clicked = ffi::GuiButton(b, text) != 0;
     for &(p, v) in &saved
-    { ffi::GuiSetStyle(BUTTON, p, v); }
+    {
+        ffi::GuiSetStyle(BUTTON, p, v);
+    }
     clicked
 }
 
@@ -1098,7 +1251,9 @@ unsafe fn draw_tilemap(e: &Element, tx: &Texture2D, scale: f32)
     let (tw, th) = (e.tile_size.x, e.tile_size.y);
     let per_row = (tx.width as f32 / tw).floor() as i32;
     if cols == 0 || rows == 0 || tw <= 0.0 || th <= 0.0 || per_row <= 0
-    { return; }
+    {
+        return;
+    }
     let b = e.bounds;
     let (cw, ch) = (tw * scale, th * scale);
     let (vis_c, vis_r) = (
@@ -1111,14 +1266,18 @@ unsafe fn draw_tilemap(e: &Element, tx: &Texture2D, scale: f32)
         {
             let tile = e.tiles[y * cols + x];
             if tile < 0
-            { continue; }
-            let src = Rectangle {
+            {
+                continue;
+            }
+            let src = Rectangle
+            {
                 x:      (tile % per_row) as f32 * tw,
                 y:      (tile / per_row) as f32 * th,
                 width:  tw,
                 height: th,
             };
-            let dst = Rectangle {
+            let dst = Rectangle
+            {
                 x:      b.x + x as f32 * cw,
                 y:      b.y + y as f32 * ch,
                 width:  cw,
@@ -1132,7 +1291,9 @@ unsafe fn draw_tilemap(e: &Element, tx: &Texture2D, scale: f32)
 fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
 {
     if !e.visible
-    { return; }
+    {
+        return;
+    }
     let prev_state = unsafe { ffi::GuiGetState() };
     if !e.enabled
     {
@@ -1155,7 +1316,9 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                 && !ffi::GuiIsLocked()
                 && ffi::CheckCollisionPointRec(ffi::GetMousePosition(), b);
             if covered
-            { ffi::GuiLock(); }
+            {
+                ffi::GuiLock();
+            }
             let mut v = e.value;
             let mut iv = v as i32;
             let mut bv = v != 0.0;
@@ -1163,7 +1326,9 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
             if t == "Tilemap"
             {
                 if let Some(tx) = ctx.textures.get(&e.image)
-                { draw_tilemap(e, tx, scale); }
+                {
+                    draw_tilemap(e, tx, scale);
+                }
             }
             else if let Some(tx) = ctx.textures.get(&e.image)
             {
@@ -1176,14 +1341,21 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                     ffi::ColorBrightness(
                         e.tint,
                         if ffi::IsMouseButtonDown(MOUSE_LEFT)
-                        { -0.25 }
+                        {
+                            -0.25
+                        }
                         else
-                        { 0.15 },
+                        {
+                            0.15
+                        },
                     )
                 }
                 else
-                { e.tint };
-                let src = Rectangle {
+                {
+                    e.tint
+                };
+                let src = Rectangle
+                {
                     x:      0.0,
                     y:      0.0,
                     width:  tx.width as f32,
@@ -1202,7 +1374,9 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                     ffi::GuiSetStyle(LABEL, TEXT_ALIGNMENT, align);
                 }
                 if hover && ffi::IsMouseButtonReleased(MOUSE_LEFT)
-                { ctx.fire(e); }
+                {
+                    ctx.fire(e);
+                }
             }
             else
             {
@@ -1211,7 +1385,9 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                     "Window" =>
                     {
                         if !e.closable
-                        { ffi::GuiPanel(b, text); }
+                        {
+                            ffi::GuiPanel(b, text);
+                        }
                         else if ffi::GuiWindowBox(b, text) != 0
                         {
                             e.visible = false;
@@ -1219,34 +1395,54 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                         }
                     }
                     "Panel" =>
-                    { ffi::GuiPanel(b, text); }
+                    {
+                        ffi::GuiPanel(b, text);
+                    }
                     "GroupBox" =>
-                    { ffi::GuiGroupBox(b, text); }
+                    {
+                        ffi::GuiGroupBox(b, text);
+                    }
                     "Line" =>
-                    { ffi::GuiLine(b, text); }
+                    {
+                        ffi::GuiLine(b, text);
+                    }
                     "Label" =>
-                    { ffi::GuiLabel(b, text); }
+                    {
+                        ffi::GuiLabel(b, text);
+                    }
                     "StatusBar" =>
-                    { ffi::GuiStatusBar(b, text); }
+                    {
+                        ffi::GuiStatusBar(b, text);
+                    }
                     "Button" =>
                     {
                         if rounded_button(b, text)
-                        { ctx.fire(e); }
+                        {
+                            ctx.fire(e);
+                        }
                     }
                     "LabelButton" =>
                     {
                         if ffi::GuiLabelButton(b, text) != 0
-                        { ctx.fire(e); }
+                        {
+                            ctx.fire(e);
+                        }
                     }
                     "Toggle" =>
-                    { ffi::GuiToggle(b, text, &mut bv); }
+                    {
+                        ffi::GuiToggle(b, text, &mut bv);
+                    }
                     "CheckBox" =>
-                    { ffi::GuiCheckBox(b, text, &mut bv); }
+                    {
+                        ffi::GuiCheckBox(b, text, &mut bv);
+                    }
                     "ToggleGroup" | "ComboBox" =>
                     {
                         let items = cstr(&e.items.join(";"));
                         if t == "ComboBox"
-                        { ffi::GuiComboBox(b, items.as_ptr(), &mut iv); }
+                        {
+                            ffi::GuiComboBox(b, items.as_ptr(), &mut iv);
+                        }
                         else
                         {
                             let n = e.items.len().max(1) as f32;
@@ -1254,7 +1450,8 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                                 TOGGLE,
                                 ffi::GuiToggleProperty::GROUP_PADDING as i32,
                             ) as f32;
-                            let r = Rectangle {
+                            let r = Rectangle
+                            {
                                 x:      b.x,
                                 y:      b.y,
                                 width:  (b.width - pad * (n - 1.0)) / n,
@@ -1284,11 +1481,17 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                     "ValueBox" | "Spinner" =>
                     {
                         let f = if t == "Spinner"
-                        { ffi::GuiSpinner }
+                        {
+                            ffi::GuiSpinner
+                        }
                         else
-                        { ffi::GuiValueBox };
+                        {
+                            ffi::GuiValueBox
+                        };
                         if f(b, text, &mut iv, e.min as i32, e.max as i32, e.edit) != 0
-                        { e.edit = !e.edit; }
+                        {
+                            e.edit = !e.edit;
+                        }
                     }
                     "Slider" | "SliderBar" | "ProgressBar" =>
                     {
@@ -1311,9 +1514,13 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                 "Toggle" | "CheckBox" =>
                 {
                     if bv
-                    { 1.0 }
+                    {
+                        1.0
+                    }
                     else
-                    { 0.0 }
+                    {
+                        0.0
+                    }
                 }
                 "ToggleGroup" | "ComboBox" | "ValueBox" | "Spinner" => iv as f32,
                 _ => v,
@@ -1324,7 +1531,9 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                 ctx.fire(e);
             }
             if covered
-            { ffi::GuiUnlock(); }
+            {
+                ffi::GuiUnlock();
+            }
         }
         for i in 0..e.children.len()
         {

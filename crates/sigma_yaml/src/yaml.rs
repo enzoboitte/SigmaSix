@@ -21,7 +21,8 @@ impl Error
 {
     fn new(message: impl Into<String>, line: i32) -> Self
     {
-        Error {
+        Error
+        {
             message: message.into(),
             line,
         }
@@ -31,7 +32,9 @@ impl Error
 impl fmt::Display for Error
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result
-    { write!(f, "ligne {} : {}", self.line, self.message) }
+    {
+        write!(f, "ligne {} : {}", self.line, self.message)
+    }
 }
 
 impl std::error::Error for Error {}
@@ -46,13 +49,17 @@ struct Line
 }
 
 fn is_trim_char(c: u8) -> bool
-{ c == b' ' || c == b'\t' || c == b'\r' }
+{
+    c == b' ' || c == b'\t' || c == b'\r'
+}
 
 fn trim(s: &[u8]) -> &[u8]
 {
     let Some(begin) = s.iter().position(|&c| !is_trim_char(c))
     else
-    { return &[]; };
+    {
+        return &[];
+    };
     let end = s
         .iter()
         .rposition(|&c| !is_trim_char(c))
@@ -61,12 +68,16 @@ fn trim(s: &[u8]) -> &[u8]
 }
 
 fn to_string(bytes: &[u8]) -> String
-{ String::from_utf8_lossy(bytes).into_owned() }
+{
+    String::from_utf8_lossy(bytes).into_owned()
+}
 
 fn opens_quote(s: &[u8], i: usize) -> bool
 {
     if i == 0
-    { return true; }
+    {
+        return true;
+    }
     matches!(s[i - 1], b' ' | b'[' | b'{' | b',' | b':' | b'-')
 }
 
@@ -80,26 +91,38 @@ fn strip_comment(line: &[u8]) -> &[u8]
         if quote != 0
         {
             if quote == b'"' && c == b'\\'
-            { i += 1; }
+            {
+                i += 1;
+            }
             else if c == quote
-            { quote = 0; }
+            {
+                quote = 0;
+            }
         }
         else if (c == b'"' || c == b'\'') && opens_quote(line, i)
-        { quote = c; }
+        {
+            quote = c;
+        }
         else if c == b'#' && (i == 0 || line[i - 1] == b' ' || line[i - 1] == b'\t')
-        { return &line[..i]; }
+        {
+            return &line[..i];
+        }
         i += 1;
     }
     line
 }
 
 fn is_seq_item(text: &[u8]) -> bool
-{ text == b"-" || (text.len() > 1 && text[0] == b'-' && text[1] == b' ') }
+{
+    text == b"-" || (text.len() > 1 && text[0] == b'-' && text[1] == b' ')
+}
 
 fn find_key_colon(text: &[u8]) -> Option<usize>
 {
     if text.is_empty() || text[0] == b'[' || text[0] == b'{'
-    { return None; }
+    {
+        return None;
+    }
     let mut quote = 0u8;
     let mut i = 0;
     while i < text.len()
@@ -108,14 +131,22 @@ fn find_key_colon(text: &[u8]) -> Option<usize>
         if quote != 0
         {
             if quote == b'"' && c == b'\\'
-            { i += 1; }
+            {
+                i += 1;
+            }
             else if c == quote
-            { quote = 0; }
+            {
+                quote = 0;
+            }
         }
         else if (c == b'"' || c == b'\'') && i == 0
-        { quote = c; }
+        {
+            quote = c;
+        }
         else if c == b':' && (i + 1 == text.len() || text[i + 1] == b' ')
-        { return Some(i); }
+        {
+            return Some(i);
+        }
         i += 1;
     }
     None
@@ -124,7 +155,9 @@ fn find_key_colon(text: &[u8]) -> Option<usize>
 fn append_utf8(out: &mut Vec<u8>, cp: u32)
 {
     if cp < 0x80
-    { out.push(cp as u8); }
+    {
+        out.push(cp as u8);
+    }
     else if cp < 0x800
     {
         out.push((0xC0 | (cp >> 6)) as u8);
@@ -146,7 +179,9 @@ fn append_utf8(out: &mut Vec<u8>, cp: u32)
 }
 
 fn is_null_word(text: &[u8]) -> bool
-{ matches!(text, b"" | b"~" | b"null" | b"Null" | b"NULL") }
+{
+    matches!(text, b"" | b"~" | b"null" | b"Null" | b"NULL")
+}
 
 /// Single-line values: scalars, "strings", [sequences], {maps}.
 struct InlineParser<'a>
@@ -159,7 +194,9 @@ struct InlineParser<'a>
 impl<'a> InlineParser<'a>
 {
     fn new(text: &'a [u8], line: i32) -> Self
-    { InlineParser { text, line, pos: 0 } }
+    {
+        InlineParser { text, line, pos: 0 }
+    }
 
     fn parse_value(mut self) -> Result<Node>
     {
@@ -179,29 +216,39 @@ impl<'a> InlineParser<'a>
     {
         self.skip_spaces();
         if self.peek() != b'"' && self.peek() != b'\''
-        { return Ok(to_string(trim(self.text))); }
+        {
+            return Ok(to_string(trim(self.text)));
+        }
         let key = self.quoted()?;
         self.skip_spaces();
         if self.pos != self.text.len()
-        { return Err(Error::new("clé invalide", self.line)); }
+        {
+            return Err(Error::new("clé invalide", self.line));
+        }
         Ok(to_string(&key))
     }
 
     fn peek(&self) -> u8
-    { self.text.get(self.pos).copied().unwrap_or(0) }
+    {
+        self.text.get(self.pos).copied().unwrap_or(0)
+    }
 
     fn skip_spaces(&mut self)
     {
         while self.pos < self.text.len()
             && (self.text[self.pos] == b' ' || self.text[self.pos] == b'\t')
-        { self.pos += 1; }
+        {
+            self.pos += 1;
+        }
     }
 
     fn expect(&mut self, c: u8) -> Result<()>
     {
         self.skip_spaces();
         if self.peek() != c
-        { return Err(Error::new(format!("'{}' attendu", c as char), self.line)); }
+        {
+            return Err(Error::new(format!("'{}' attendu", c as char), self.line));
+        }
         self.pos += 1;
         Ok(())
     }
@@ -218,9 +265,13 @@ impl<'a> InlineParser<'a>
             {
                 let text = self.plain(in_flow, false);
                 if is_null_word(text)
-                { Ok(Node::default()) }
+                {
+                    Ok(Node::default())
+                }
                 else
-                { Ok(Node::from(to_string(text))) }
+                {
+                    Ok(Node::from(to_string(text)))
+                }
             }
         }
     }
@@ -232,9 +283,13 @@ impl<'a> InlineParser<'a>
         {
             let c = self.text[self.pos];
             if in_flow && (c == b',' || c == b']' || c == b'}')
-            { break; }
+            {
+                break;
+            }
             if is_key && c == b':'
-            { break; }
+            {
+                break;
+            }
             self.pos += 1;
         }
         trim(&self.text[begin..self.pos])
@@ -257,20 +312,26 @@ impl<'a> InlineParser<'a>
                     continue;
                 }
                 if self.peek() != b'\''
-                { return Ok(out); }
+                {
+                    return Ok(out);
+                }
                 out.push(b'\'');
                 self.pos += 1;
                 continue;
             }
             if c == b'"'
-            { return Ok(out); }
+            {
+                return Ok(out);
+            }
             if c != b'\\'
             {
                 out.push(c);
                 continue;
             }
             if self.pos >= self.text.len()
-            { break; }
+            {
+                break;
+            }
             let esc = self.text[self.pos];
             self.pos += 1;
             match esc
@@ -282,12 +343,16 @@ impl<'a> InlineParser<'a>
                 b'u' =>
                 {
                     if self.pos + 4 > self.text.len()
-                    { return Err(Error::new("séquence \\u invalide", self.line)); }
+                    {
+                        return Err(Error::new("séquence \\u invalide", self.line));
+                    }
                     // Like std::stoul: leading hex digits, error if none.
                     let digits = &self.text[self.pos..self.pos + 4];
                     let n = digits.iter().take_while(|c| c.is_ascii_hexdigit()).count();
                     if n == 0
-                    { return Err(Error::new("séquence \\u invalide", self.line)); }
+                    {
+                        return Err(Error::new("séquence \\u invalide", self.line));
+                    }
                     let cp =
                         u32::from_str_radix(std::str::from_utf8(&digits[..n]).expect("ascii"), 16)
                             .expect("hex digits");
@@ -338,9 +403,13 @@ impl<'a> InlineParser<'a>
         {
             self.skip_spaces();
             let key = if self.peek() == b'"' || self.peek() == b'\''
-            { self.quoted()? }
+            {
+                self.quoted()?
+            }
             else
-            { self.plain(true, true).to_vec() };
+            {
+                self.plain(true, true).to_vec()
+            };
             self.expect(b':')?;
             *map.entry(&to_string(&key)) = self.value(true)?;
             self.skip_spaces();
@@ -370,18 +439,26 @@ impl BlockParser
         let mut raws: Vec<&[u8]> = text.split(|&c| c == b'\n').collect();
         // std::getline does not yield an empty line after a trailing '\n'.
         if raws.last().is_some_and(|l| l.is_empty())
-        { raws.pop(); }
+        {
+            raws.pop();
+        }
         for (i, raw) in raws.into_iter().enumerate()
         {
             let number = i as i32 + 1;
             let raw = if number == 1
-            { raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(raw) }
+            {
+                raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(raw)
+            }
             else
-            { raw };
+            {
+                raw
+            };
             let line = strip_comment(raw);
             let Some(indent) = line.iter().position(|&c| c != b' ')
             else
-            { continue; };
+            {
+                continue;
+            };
             if line[indent] == b'\t'
             {
                 return Err(Error::new(
@@ -391,8 +468,11 @@ impl BlockParser
             }
             let content = trim(&line[indent..]);
             if content.is_empty() || (indent == 0 && (content == b"---" || content == b"..."))
-            { continue; }
-            lines.push(Line {
+            {
+                continue;
+            }
+            lines.push(Line
+            {
                 indent,
                 text: content.to_vec(),
                 number,
@@ -404,7 +484,9 @@ impl BlockParser
     fn parse(mut self) -> Result<Node>
     {
         if self.lines.is_empty()
-        { return Ok(Node::default()); }
+        {
+            return Ok(Node::default());
+        }
         let root = self.block(self.lines[0].indent)?;
         if self.idx < self.lines.len()
         {
@@ -420,9 +502,13 @@ impl BlockParser
     {
         let line = &self.lines[self.idx];
         if is_seq_item(&line.text)
-        { return self.sequence(indent); }
+        {
+            return self.sequence(indent);
+        }
         if find_key_colon(&line.text).is_some()
-        { return self.map(indent); }
+        {
+            return self.map(indent);
+        }
         self.idx += 1;
         let line = &self.lines[self.idx - 1];
         InlineParser::new(&line.text, line.number).parse_value()
@@ -432,11 +518,17 @@ impl BlockParser
     {
         let Some(next) = self.lines.get(self.idx)
         else
-        { return Ok(Node::default()); };
+        {
+            return Ok(Node::default());
+        };
         if next.indent > parent_indent
-        { return self.block(next.indent); }
+        {
+            return self.block(next.indent);
+        }
         if allow_same_indent_seq && next.indent == parent_indent && is_seq_item(&next.text)
-        { return self.sequence(parent_indent); }
+        {
+            return self.sequence(parent_indent);
+        }
         Ok(Node::default())
     }
 
@@ -447,9 +539,13 @@ impl BlockParser
         {
             let line = &self.lines[self.idx];
             if line.indent < indent || !is_seq_item(&line.text)
-            { break; }
+            {
+                break;
+            }
             if line.indent > indent
-            { return Err(Error::new("indentation inattendue", line.number)); }
+            {
+                return Err(Error::new("indentation inattendue", line.number));
+            }
 
             let Some(start) = line
                 .text
@@ -488,26 +584,40 @@ impl BlockParser
         {
             let line = &self.lines[self.idx];
             if line.indent < indent || is_seq_item(&line.text)
-            { break; }
+            {
+                break;
+            }
             if line.indent > indent
-            { return Err(Error::new("indentation inattendue", line.number)); }
+            {
+                return Err(Error::new("indentation inattendue", line.number));
+            }
 
             let Some(colon) = find_key_colon(&line.text)
             else
-            { return Err(Error::new("'clé: valeur' attendu", line.number)); };
+            {
+                return Err(Error::new("'clé: valeur' attendu", line.number));
+            };
             let number = line.number;
             let key = InlineParser::new(&line.text[..colon], number).parse_key()?;
             let rest = trim(&line.text[colon + 1..]).to_vec();
             if result.has(&key)
-            { return Err(Error::new(format!("clé dupliquée '{key}'"), number)); }
+            {
+                return Err(Error::new(format!("clé dupliquée '{key}'"), number));
+            }
             self.idx += 1;
 
             let value = if rest.is_empty()
-            { self.nested(indent, true)? }
+            {
+                self.nested(indent, true)?
+            }
             else if rest[0] == b'|' || rest[0] == b'>'
-            { return Err(Error::new("scalaires multilignes non supportés", number)); }
+            {
+                return Err(Error::new("scalaires multilignes non supportés", number));
+            }
             else
-            { InlineParser::new(&rest, number).parse_value()? };
+            {
+                InlineParser::new(&rest, number).parse_value()?
+            };
             *result.entry(&key) = value;
         }
         Ok(result)
@@ -518,22 +628,34 @@ fn needs_quotes(v: &str) -> bool
 {
     let b = v.as_bytes();
     if b.is_empty() || v == "~" || v == "null" || v == "-"
-    { return true; }
+    {
+        return true;
+    }
     if b[0] == b' ' || b[b.len() - 1] == b' ' || b[b.len() - 1] == b':'
-    { return true; }
+    {
+        return true;
+    }
     if b.len() > 1 && b[0] == b'-' && b[1] == b' '
-    { return true; }
+    {
+        return true;
+    }
     if b"?:,[]{}#&*!|>'\"%@`".contains(&b[0])
-    { return true; }
+    {
+        return true;
+    }
     if b.iter().any(|&c| c < 0x20 || b",[]{}\"".contains(&c))
-    { return true; }
+    {
+        return true;
+    }
     v.contains(": ") || v.contains(" #")
 }
 
 fn quote(v: &str) -> String
 {
     if !needs_quotes(v)
-    { return v.to_string(); }
+    {
+        return v.to_string();
+    }
     let mut out = String::with_capacity(v.len() + 2);
     out.push('"');
     for c in v.chars()
@@ -556,14 +678,20 @@ fn quote(v: &str) -> String
 fn is_inline(node: &Node) -> bool
 {
     if node.is_null() || node.is_scalar() || node.size() == 0
-    { return true; }
+    {
+        return true;
+    }
     if node.is_map()
-    { return false; }
+    {
+        return false;
+    }
     let mut length = 0;
     for item in node.items()
     {
         if !item.is_scalar() && !item.is_null()
-        { return false; }
+        {
+            return false;
+        }
         length += item.raw().len() + 2;
     }
     length <= 80
@@ -636,11 +764,15 @@ fn dump_node(node: &Node, indent: usize, out: &mut String)
 
 /// Parses YAML text into a [`Node`] tree.
 pub fn parse(text: &str) -> Result<Node>
-{ parse_bytes(text.as_bytes()) }
+{
+    parse_bytes(text.as_bytes())
+}
 
 /// Parses raw bytes (invalid UTF-8 inside scalars is replaced lossily).
 pub fn parse_bytes(text: &[u8]) -> Result<Node>
-{ BlockParser::new(text)?.parse() }
+{
+    BlockParser::new(text)?.parse()
+}
 
 /// Serializes a node tree to YAML text (re-parsable by [`parse`]).
 pub fn dump(node: &Node) -> String
@@ -659,7 +791,9 @@ pub fn load_file(path: impl AsRef<Path>) -> std::result::Result<Node, String>
     let mut data = std::fs::read(path).map_err(|_| format!("impossible d'ouvrir {display}"))?;
     if cipher::is_encrypted(&data)
     {
-        data = cipher::decrypt(&data).ok_or_else(|| { format!("déchiffrement impossible (clé invalide ou fichier corrompu) : {display}") })?;
+        data = cipher::decrypt(&data).ok_or_else(|| {
+            format!("déchiffrement impossible (clé invalide ou fichier corrompu) : {display}")
+        })?;
     }
     parse_bytes(&data).map_err(|e| format!("{display} : {e}"))
 }
@@ -674,9 +808,13 @@ pub fn save_file(
     let path = path.as_ref();
     let text = dump(node);
     let data = if encrypted
-    { cipher::encrypt(text.as_bytes()) }
+    {
+        cipher::encrypt(text.as_bytes())
+    }
     else
-    { text.into_bytes() };
+    {
+        text.into_bytes()
+    };
     std::fs::write(path, data).map_err(|_| format!("impossible d'écrire {}", path.display()))
 }
 
@@ -780,7 +918,9 @@ Debug:\n  LogLvl: 0\n  ShowFps: 1\nWindow:\n  Width: 800\n  Height: 600\n  Title
     {
         let mut s = Node::sequence();
         for i in items
-        { s.push(*i); }
+        {
+            s.push(*i);
+        }
         s
     }
 

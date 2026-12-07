@@ -22,7 +22,9 @@ impl System for FollowSystem
         for (e, target) in followers
         {
             if !r.has::<Transform2D>(e) || !r.has::<Transform2D>(target)
-            { continue; }
+            {
+                continue;
+            }
             let tt = render_position(r, target);
             let t = r.get::<Transform2D>(e);
             let (dx, dy) = (tt.x - t.x, tt.y - t.y);

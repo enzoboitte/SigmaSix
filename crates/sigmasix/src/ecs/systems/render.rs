@@ -22,7 +22,9 @@ impl System for RenderSystem
         for e in r.entities_with::<Sprite>()
         {
             if let Some(t) = r.try_get_untracked::<Transform2D>(e)
-            { order.push((e, t.z)); }
+            {
+                order.push((e, t.z));
+            }
         }
         order.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
 
@@ -34,18 +36,22 @@ impl System for RenderSystem
             t.x = pos.x;
             t.y = pos.y;
             if let Some(sc) = r.try_get_untracked::<ShaderComponent>(e)
-            { self.draw_with_shader(sc, &t, &s); }
+            {
+                self.draw_with_shader(sc, &t, &s);
+            }
             else
             {
                 unsafe {
                     ffi::DrawRectanglePro(
-                        Rectangle {
+                        Rectangle
+                        {
                             x:      t.x,
                             y:      t.y,
                             width:  s.w,
                             height: s.h,
                         },
-                        Vector2 {
+                        Vector2
+                        {
                             x: s.w / 2.0,
                             y: s.h / 2.0,
                         },
@@ -93,7 +99,9 @@ impl RenderSystem
         {
             let loc = ShaderManager::location(&sh, name);
             if loc < 0
-            { continue; }
+            {
+                continue;
+            }
             match value
             {
                 ShaderUniform::Float(v) => ShaderManager::set_float(&sh, loc, *v),
@@ -106,19 +114,22 @@ impl RenderSystem
             ffi::BeginShaderMode(sh);
             ffi::DrawTexturePro(
                 white,
-                Rectangle {
+                Rectangle
+                {
                     x:      0.0,
                     y:      0.0,
                     width:  1.0,
                     height: 1.0,
                 },
-                Rectangle {
+                Rectangle
+                {
                     x: t.x,
                     y: t.y,
                     width,
                     height,
                 },
-                Vector2 {
+                Vector2
+                {
                     x: width / 2.0,
                     y: height / 2.0,
                 },
