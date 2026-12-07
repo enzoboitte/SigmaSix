@@ -157,6 +157,27 @@ impl Registry
         entity
     }
 
+    /// Creates an entity with an externally chosen id (e.g. mirroring a server id).
+    /// Does not advance the local id counter: keep local ids in a separate range
+    /// with [`Registry::set_next_entity`].
+    pub fn create_with_id(&mut self, e: Entity) -> Entity
+    {
+        self.flush_changes();
+        self.notify(&Change::entity_event(ChangeKind::EntityCreated, e));
+        e
+    }
+
+    /// Next id returned by [`Registry::create`].
+    pub fn set_next_entity(&mut self, next: Entity)
+    { self.next = next; }
+
+    /// Removes component `T` from `e`, returning it if present.
+    pub fn remove<T: 'static>(&mut self, e: Entity) -> Option<T>
+    {
+        self.flush_changes();
+        self.pool_mut::<T>().remove(&e).map(RefCell::into_inner)
+    }
+
     pub fn destroy(&mut self, e: Entity)
     {
         self.flush_changes();
@@ -211,7 +232,7 @@ impl Registry
     /// Like `get_mut` but returns `None` if the component is missing.
     pub fn try_get_mut<T: 'static>(&self, e: Entity) -> Option<RefMut<'_, T>>
     {
-        let cell = self.pool::<T>()?.get(&e)?;
+        let cell      = self.pool::<T>()?.get(&e)?;
         let component = cell
             .try_borrow_mut()
             .expect("Registry::get_mut: component already borrowed");
@@ -228,12 +249,10 @@ impl Registry
 
     pub fn try_get_untracked<T: 'static>(&self, e: Entity) -> Option<Ref<'_, T>>
     {
-        self.pool::<T>()
-            .and_then(|p| p.get(&e))
-            .map(|c| {
-                c.try_borrow()
-                    .expect("Registry::get_untracked: component already mutably borrowed")
-            })
+        self.pool::<T>().and_then(|p| p.get(&e)).map(|c| {
+            c.try_borrow()
+                .expect("Registry::get_untracked: component already mutably borrowed")
+        })
     }
 
     /// Mutable access without change tracking. Panics if missing.
@@ -258,7 +277,7 @@ impl Registry
             .as_any_mut()
             .downcast_mut::<HashMap<Entity, RefCell<T>>>()
             .expect("pool type mismatch");
-        let pending  = self.pending.get_mut();
+        let pending = self.pending.get_mut();
         for (&e, c) in pool.iter_mut()
         {
             f(e, c.get_mut());
@@ -427,6 +446,19 @@ mod tests
         assert!(!reg.has::<Vel>(b));
         assert_eq!(reg.entities_with::<Pos>(), vec![a]);
         assert!(reg.try_get::<Vel>(a).is_none());
+    }
+
+    #[test]
+    fn mirrored_ids_and_remove()
+    {
+        let mut reg = Registry::new();
+        reg.set_next_entity(100);
+        assert_eq!(reg.create_with_id(7), 7);
+        reg.add(7, Pos(1));
+        assert_eq!(reg.create(), 100);
+        assert_eq!(reg.remove::<Pos>(7), Some(Pos(1)));
+        assert!(!reg.has::<Pos>(7));
+        assert_eq!(reg.remove::<Pos>(7), None);
     }
 
     #[test]

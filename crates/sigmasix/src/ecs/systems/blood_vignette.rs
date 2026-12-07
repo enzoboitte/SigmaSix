@@ -4,10 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use raylib::ffi::{self, Shader};
-use sigma_ecs::{Entity, Registry};
+use sigma_ecs::Registry;
 
 use crate::components::{Player, Transform2D, WHITE};
 use crate::core::system::System;
+use crate::net::local_player;
 use crate::render::shader_manager::ShaderManager;
 use crate::scene::camera::SceneCamera;
 
@@ -16,7 +17,6 @@ const MAX_INTENSITY: f32 = 0.3;
 /// Full-screen red vignette whose intensity grows as the player loses health.
 pub struct BloodVignetteSystem
 {
-    player:    Entity,
     #[allow(dead_code)]
     camera:    Rc<RefCell<SceneCamera>>,
     shader:    Shader,
@@ -26,7 +26,7 @@ pub struct BloodVignetteSystem
 
 impl BloodVignetteSystem
 {
-    pub fn new(player: Entity, camera: Rc<RefCell<SceneCamera>>) -> Self
+    pub fn new(camera: Rc<RefCell<SceneCamera>>) -> Self
     {
         let shader = unsafe {
             ffi::LoadShader(
@@ -45,7 +45,6 @@ impl BloodVignetteSystem
         }
         Self
         {
-            player,
             camera,
             shader,
             elapsed: 0.0,
@@ -70,17 +69,17 @@ impl System for BloodVignetteSystem
 
     fn fixed_update(&mut self, r: &mut Registry, _dt: f32)
     {
-        let mut intensity = self.intensity;
-        r.each::<Player, _>(|_, p| {
-            let val   = p.health as f32 / p.max_health as f32;
-            intensity = MAX_INTENSITY * (1.0 - val);
-        });
-        self.intensity = intensity;
+        // Only the health of the player seen on this screen.
+        if let Some(p) = local_player(r).and_then(|e| r.try_get_untracked::<Player>(e))
+        {
+            let val        = p.health as f32 / p.max_health as f32;
+            self.intensity = MAX_INTENSITY * (1.0 - val);
+        }
     }
 
     fn draw(&mut self, r: &mut Registry)
     {
-        if self.shader.id == 0 || !r.has::<Transform2D>(self.player)
+        if self.shader.id == 0 || !local_player(r).is_some_and(|e| r.has::<Transform2D>(e))
         { return; }
 
         let (w, h) = unsafe { (ffi::GetScreenWidth(), ffi::GetScreenHeight()) };

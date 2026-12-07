@@ -4,25 +4,25 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use raylib::ffi::{self, Shader, Vector3};
-use sigma_ecs::{Entity, Registry};
+use sigma_ecs::Registry;
 
 use crate::components::{FogOfWar, Transform2D, WHITE};
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
+use crate::net::local_player;
 use crate::render::shader_manager::ShaderManager;
 use crate::scene::camera::SceneCamera;
 
 /// Full-screen fog shader centred on the player's screen position.
 pub struct FogOfWarSystem
 {
-    player: Entity,
     camera: Rc<RefCell<SceneCamera>>,
     shader: Shader,
 }
 
 impl FogOfWarSystem
 {
-    pub fn new(player: Entity, camera: Rc<RefCell<SceneCamera>>) -> Self
+    pub fn new(camera: Rc<RefCell<SceneCamera>>) -> Self
     {
         let shader =
             unsafe { ffi::LoadShader(std::ptr::null(), c"assets/shaders/fog_of_war.fs".as_ptr()) };
@@ -35,12 +35,7 @@ impl FogOfWarSystem
                 );
             }
         }
-        Self
-        {
-            player,
-            camera,
-            shader,
-        }
+        Self { camera, shader }
     }
 }
 
@@ -57,13 +52,14 @@ impl System for FogOfWarSystem
 {
     fn draw(&mut self, r: &mut Registry)
     {
-        if self.shader.id == 0
-            || !r.has::<Transform2D>(self.player)
-            || !r.has::<FogOfWar>(self.player)
+        let Some(player) = local_player(r)
+        else
+        { return; };
+        if self.shader.id == 0 || !r.has::<Transform2D>(player) || !r.has::<FogOfWar>(player)
         { return; }
 
-        let p      = render_position(r, self.player);
-        let fog    = *r.get_untracked::<FogOfWar>(self.player);
+        let p      = render_position(r, player);
+        let fog    = *r.get_untracked::<FogOfWar>(player);
         let screen = self.camera.borrow().world_to_screen(Vector3
         {
             x: p.x,

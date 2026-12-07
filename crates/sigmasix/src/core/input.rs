@@ -7,6 +7,8 @@ use nbnetv2::{InputAction, InputDevice};
 use raylib::ffi;
 use sigma_ecs::{Entity, InputQuery, InputValue, Registry};
 
+use crate::scene::camera::SceneCamera;
+
 fn gamepad_code(gamepad: i32, low: i32) -> i32
 { ((gamepad & 0xFFFF) << 16) | (low & 0xFFFF) }
 
@@ -354,6 +356,28 @@ pub fn get_mouse_position(r: &Registry, e: Entity) -> ffi::Vector2
         vec2(local),
     ))
 }
+
+/// Mouse position in world space. Locally it's `camera.screen_to_world(mouse)`; over the
+/// network the client sends the world position it computed with its own camera.
+pub fn get_mouse_world_position(
+    r: &Registry,
+    e: Entity,
+    camera: Option<&SceneCamera>,
+) -> ffi::Vector2
+{
+    let mouse = unsafe { ffi::GetMousePosition() };
+    let local = camera.map_or(mouse, |c| c.screen_to_world(mouse));
+    to_vec2(query_value(
+        r,
+        e,
+        InputDevice::Mouse,
+        InputAction::Vector2,
+        MOUSE_WORLD_CODE,
+        vec2(local),
+    ))
+}
+
+pub const MOUSE_WORLD_CODE: i32 = 3;
 
 pub fn get_mouse_x(r: &Registry, e: Entity) -> i32
 { get_mouse_position(r, e).x as i32 }

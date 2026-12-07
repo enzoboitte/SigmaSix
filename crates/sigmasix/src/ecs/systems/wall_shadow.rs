@@ -5,11 +5,12 @@ use std::ffi::c_void;
 use std::rc::Rc;
 
 use raylib::ffi::{self, Shader, ShaderUniformDataType, Vector3};
-use sigma_ecs::{Entity, Registry};
+use sigma_ecs::Registry;
 
 use crate::components::{Collider, Transform2D, Wall, WHITE};
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
+use crate::net::local_player;
 use crate::render::shader_manager::ShaderManager;
 use crate::scene::camera::SceneCamera;
 
@@ -18,14 +19,13 @@ pub const MAX_WALLS: usize = 64;
 /// Full-screen shader casting shadows from walls relative to the player.
 pub struct WallShadowSystem
 {
-    player: Entity,
     camera: Rc<RefCell<SceneCamera>>,
     shader: Shader,
 }
 
 impl WallShadowSystem
 {
-    pub fn new(player: Entity, camera: Rc<RefCell<SceneCamera>>) -> Self
+    pub fn new(camera: Rc<RefCell<SceneCamera>>) -> Self
     {
         let shader = unsafe { ffi::LoadShader(std::ptr::null(), c"assets/shaders/wall_shadows.fs".as_ptr()) };
         if shader.id == 0
@@ -37,12 +37,7 @@ impl WallShadowSystem
                 );
             }
         }
-        Self
-        {
-            player,
-            camera,
-            shader,
-        }
+        Self { camera, shader }
     }
 }
 
@@ -59,11 +54,14 @@ impl System for WallShadowSystem
 {
     fn draw(&mut self, r: &mut Registry)
     {
-        if self.shader.id == 0 || !r.has::<Transform2D>(self.player)
+        let Some(player) = local_player(r)
+        else
+        { return; };
+        if self.shader.id == 0 || !r.has::<Transform2D>(player)
         { return; }
 
         let camera        = self.camera.borrow();
-        let p             = render_position(r, self.player);
+        let p             = render_position(r, player);
         let player_screen = camera.world_to_screen(Vector3
         {
             x: p.x,

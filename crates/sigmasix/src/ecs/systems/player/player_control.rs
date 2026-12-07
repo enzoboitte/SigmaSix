@@ -7,7 +7,7 @@ use std::rc::Rc;
 use raylib::ffi::{self, Color, KeyboardKey};
 use sigma_ecs::{Entity, Registry};
 
-use crate::components::{Player, Projectile, Rigidbody, Transform2D};
+use crate::components::{LocalPlayer, Player, Projectile, Rigidbody, Transform2D};
 use crate::core::input;
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
@@ -37,12 +37,8 @@ impl PlayerControlSystem
 {
     fn mouse_world(&self, r: &Registry, e: Entity) -> ffi::Vector2
     {
-        let mouse = input::get_mouse_position(r, e);
-        match &self.camera
-        {
-            Some(cam) => cam.borrow().screen_to_world(mouse),
-            None => mouse,
-        }
+        let camera = self.camera.as_ref().map(|c| c.borrow());
+        input::get_mouse_world_position(r, e, camera.as_deref())
     }
 }
 
@@ -120,10 +116,10 @@ impl System for PlayerControlSystem
         }
     }
 
-    // Aim line towards the mouse.
+    // Aim line towards the mouse, for the player controlled on this machine.
     fn draw(&mut self, r: &mut Registry)
     {
-        for e in r.entities_with::<Player>()
+        for e in r.entities_with::<LocalPlayer>()
         {
             if r.try_get_untracked::<Transform2D>(e).is_none()
             { continue; }

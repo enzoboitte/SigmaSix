@@ -289,3 +289,81 @@ impl Default for Dead
         }
     }
 }
+
+/// Peer that owns (controls) this entity. `0` = local player of a solo game.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NetOwner
+{
+    pub peer: u32,
+}
+
+/// Marks the player controlled on this machine (camera, HUD, fog...). Never replicated.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LocalPlayer;
+
+// ── Network codecs (see `net::codec`) ──────────────────────────────────────
+use crate::net::codec::Net;
+use crate::net_struct;
+
+net_struct!(NetOwner { peer });
+net_struct!(Tag { uuid });
+net_struct!(Transform2D { x, y, angle, z });
+net_struct!(Sprite { color, w, h });
+net_struct!(Collider {
+    w,
+    h,
+    offset_x,
+    offset_y,
+    is_trigger
+});
+net_struct!(Player {
+    max_health,
+    health,
+    speed
+});
+net_struct!(Enemy { health });
+net_struct!(Wall {});
+net_struct!(FogOfWar {
+    visibility_radius,
+    feather,
+    color
+});
+net_struct!(ShaderComponent { name, uniforms });
+net_struct!(ShaderBloodTrail {
+    world_position,
+    intensity,
+    seed,
+    age,
+    direction
+});
+net_struct!(Dead {
+    blood_trail,
+    target,
+    owner,
+    is_launch
+});
+net_struct!(Projectile { speed, life, owner });
+
+impl Net for ShaderUniform
+{
+    fn write(&self, w: &mut nbnetv2::ComponentWriter) -> bool
+    {
+        match self
+        {
+            Self::Float(v) => w.write_u8(0) && v.write(w),
+            Self::Vec2(v) => w.write_u8(1) && v.write(w),
+            Self::Vec4(v) => w.write_u8(2) && v.write(w),
+        }
+    }
+
+    fn read(r: &mut nbnetv2::ComponentReader<'_>) -> Option<Self>
+    {
+        Some(match r.read_u8()?
+        {
+            0 => Self::Float(f32::read(r)?),
+            1 => Self::Vec2(Vector2::read(r)?),
+            2 => Self::Vec4(Vector4::read(r)?),
+            _ => return None,
+        })
+    }
+}

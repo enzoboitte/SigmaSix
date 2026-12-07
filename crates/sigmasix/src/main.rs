@@ -5,6 +5,8 @@ mod core;
 #[allow(dead_code)]
 mod ecs;
 #[allow(dead_code)]
+mod net;
+#[allow(dead_code)]
 mod prefabs;
 #[allow(dead_code)]
 mod render;
@@ -16,10 +18,13 @@ use std::ffi::CString;
 use std::rc::Rc;
 
 use raylib::ffi;
-use sigma_ecs::{Entity, Registry};
+use sigma_ecs::{Entity, Registry, NULL_ENTITY};
 use sigma_ui::Screen;
 
-use crate::components::Transform2D;
+use crate::components::{
+    Collider, Dead, Enemy, FogOfWar, Player, Projectile, ShaderComponent, Sprite, Tag, Transform2D,
+    Wall,
+};
 use crate::core::config_file::{ConfigFile, SigmaConfig};
 use crate::core::system::System;
 use crate::ecs::systems::blood_vignette::BloodVignetteSystem;
@@ -36,6 +41,7 @@ use crate::ecs::systems::projectile::ProjectileSystem;
 use crate::ecs::systems::projectile_hit::ProjectileHitSystem;
 use crate::ecs::systems::render::RenderSystem;
 use crate::ecs::systems::wall_shadow::WallShadowSystem;
+use crate::net::{Client, EcsAdapter, Local, NetBackend, Role, Server, DEFAULT_PORT};
 use crate::prefabs::{make_camera, make_enemy, make_player, make_wall};
 use crate::scene::camera::SceneCamera;
 
@@ -46,7 +52,7 @@ const MAP_ORIGIN: ffi::Vector2 = ffi::Vector2
     y: 300.0 - 896.0,
 };
 
-type SystemList = Vec<Rc<RefCell<dyn System>>>;
+type SystemList = Vec<(Role, Rc<RefCell<dyn System>>)>;
 
 struct Systems
 {
@@ -58,16 +64,25 @@ struct Systems
 
 impl Systems
 {
-    /// Lists in the order the C++ iterates them for fixed_update / update.
-    fn update_order(&self) -> impl Iterator<Item = &Rc<RefCell<dyn System>>>
+    /// Lists in the order the C++ iterates them for fixed_update / update,
+    /// keeping only the systems this machine runs.
+    fn update_order<'a, B: NetBackend>(
+        &'a self,
+        net: &'a EcsAdapter<B>,
+    ) -> impl Iterator<Item = &'a Rc<RefCell<dyn System>>>
     {
         self.systems
             .iter()
             .chain(&self.shaders)
             .chain(&self.shaders_top)
             .chain(&self.shaders_bottom)
+            .filter(|(role, _)| net.runs(*role))
+            .map(|(_, sys)| sys)
     }
 }
+
+fn each(list: &SystemList) -> impl Iterator<Item = &Rc<RefCell<dyn System>>>
+{ list.iter().map(|(_, sys)| sys) }
 
 fn draw_frame(
     reg: &mut Registry,
@@ -91,17 +106,17 @@ fn draw_frame(
 
     camera.borrow_mut().begin();
     map.draw_world(MAP_ORIGIN, 1.0);
-    for sys in &s.shaders_bottom
+    for sys in each(&s.shaders_bottom)
     { sys.borrow_mut().draw(reg); }
-    for sys in &s.systems
+    for sys in each(&s.systems)
     { sys.borrow_mut().draw(reg); }
     camera.borrow().end();
 
-    for sys in &s.shaders
+    for sys in each(&s.shaders)
     { sys.borrow_mut().draw(reg); }
-    for sys in &s.systems
+    for sys in each(&s.systems)
     { sys.borrow_mut().draw_ui(reg); }
-    for sys in &s.shaders_top
+    for sys in each(&s.shaders_top)
     { sys.borrow_mut().draw(reg); }
 
     if pause.visible
@@ -115,8 +130,9 @@ fn draw_frame(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn update_loop(
+fn update_loop<B: NetBackend>(
     reg: &mut Registry,
+    net: &mut EcsAdapter<B>,
     camera: &Rc<RefCell<SceneCamera>>,
     cam: Entity,
     pause: &mut Screen,
@@ -128,8 +144,11 @@ fn update_loop(
     s: &Systems,
 )
 {
+    // Network in: server state (client) / remote inputs (server)
+    net.begin_frame(reg);
+
     // Input
-    if unsafe { ffi::IsKeyPressed(ffi::KeyboardKey::KEY_P as i32) }
+    if net.renders() && unsafe { ffi::IsKeyPressed(ffi::KeyboardKey::KEY_P as i32) }
     { pause.visible = !pause.visible; }
 
     let dt = if pause.visible
@@ -141,15 +160,28 @@ fn update_loop(
     *acc += dt;
     while *acc >= step
     {
-        for sys in s.update_order()
+        for sys in s.update_order(net)
         { sys.borrow_mut().fixed_update(reg, step); }
         *acc -= step;
     }
     interpolation.borrow_mut().alpha = *acc / step;
 
     // Update
-    for sys in s.update_order()
+    for sys in s.update_order(net)
     { sys.borrow_mut().update(reg, dt); }
+
+    // Network out: changed state to every client (server)
+    net.end_frame(reg);
+
+    if !net.renders()
+    {
+        // Headless: raylib still needs a frame to keep its timing and events going.
+        unsafe {
+            ffi::BeginDrawing();
+            ffi::EndDrawing();
+        }
+        return;
+    }
 
     // Camera follow
     if let Some(t) = reg.try_get::<Transform2D>(cam)
@@ -162,14 +194,48 @@ fn update_loop(
     draw_frame(reg, camera, s, pause, map, cfg);
 }
 
+/// `game` (solo) | `game host [port]` | `game join <ip> [port]`
 fn main()
 {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let port              = |i: usize| {
+        args.get(i)
+            .map(|p| p.parse().expect("invalid port"))
+            .unwrap_or(DEFAULT_PORT)
+    };
+    match args.first().map(String::as_str)
+    {
+        None | Some("solo") => run(Local),
+        Some("host") => run(Server::new(port(1))),
+        Some("join") =>
+        {
+            let ip       = args.get(1).map_or("127.0.0.1", String::as_str);
+            let endpoint = nbnetv2::Endpoint::from_ipv4(ip, port(2)).expect("invalid IPv4 address");
+            run(Client::new(endpoint))
+        }
+        Some(other) =>
+        {
+            eprintln!(
+                "unknown mode `{other}`\nusage: game [solo | host [port] | join <ip> [port]]"
+            );
+            std::process::exit(2);
+        }
+    }
+}
+
+fn run<B: NetBackend>(backend: B)
+{
+    let mut net = EcsAdapter::new(backend);
+
     // ── 1. Configuration ────────────────────────────────────────────────────
     let config = ConfigFile::new("assets/config.yml");
     let cfg    = &config.data;
 
     let title = CString::new(cfg.window.title.clone()).unwrap_or_default();
     unsafe {
+        // The server keeps a (hidden) window: shaders and raylib timing need a GL context.
+        if !net.renders()
+        { ffi::SetConfigFlags(ffi::ConfigFlags::FLAG_WINDOW_HIDDEN as u32); }
         ffi::InitWindow(cfg.window.width, cfg.window.height, title.as_ptr());
         ffi::SetTargetFPS(cfg.window.fps);
         ffi::InitAudioDevice();
@@ -201,60 +267,110 @@ fn main()
             });
     }
 
-    // ── 3. World & Entities ─────────────────────────────────────────────────
+    // ── 3. Network ──────────────────────────────────────────────────────────
+    let camera = Rc::new(RefCell::new(SceneCamera::new()));
+
+    // Components sent from the server to the clients (same order everywhere).
+    net.replicate::<Tag>()
+        .replicate::<Transform2D>()
+        .replicate::<Sprite>()
+        .replicate::<Collider>()
+        .replicate::<Player>()
+        .replicate::<Enemy>()
+        .replicate::<Wall>()
+        .replicate::<Dead>()
+        .replicate::<Projectile>()
+        .replicate::<ShaderComponent>()
+        .replicate::<FogOfWar>()
+        .spawn_player(|r, peer| make_player(r, 400.0 + 40.0 * peer as f32, 300.0))
+        .camera(camera.clone());
+
+    // ── 4. World & Entities ─────────────────────────────────────────────────
     let mut reg = Registry::new();
-
-    let player = make_player(&mut reg, 400.0, 300.0);
-
-    for _ in 0..8
+    if let Err(e) = net.start(&mut reg)
     {
-        let x = unsafe { ffi::GetRandomValue(100, 700) };
-        let y = unsafe { ffi::GetRandomValue(100, 500) };
-        make_enemy(&mut reg, x as f32, y as f32);
+        eprintln!("[net] {e}");
+        std::process::exit(1);
     }
 
-    make_wall(&mut reg, 400.0, 580.0, 800.0, 20.0);
-    let cam = make_camera(&mut reg, 400.0, 300.0, player);
+    // The world is built where it's simulated; clients receive it.
+    if net.simulates()
+    {
+        for _ in 0..8
+        {
+            let x = unsafe { ffi::GetRandomValue(100, 700) };
+            let y = unsafe { ffi::GetRandomValue(100, 500) };
+            make_enemy(&mut reg, x as f32, y as f32);
+        }
+        make_wall(&mut reg, 400.0, 580.0, 800.0, 20.0);
+    }
+    // The camera is local to each screen and follows the local player.
+    let cam = if net.renders()
+    { make_camera(&mut reg, 400.0, 300.0, NULL_ENTITY) }
+    else
+    { NULL_ENTITY };
 
-    // ── 4. Systems ──────────────────────────────────────────────────────────
+    // ── 5. Systems ──────────────────────────────────────────────────────────
+    use Role::{Presentation, Simulation};
+
     let player_control = Rc::new(RefCell::new(PlayerControlSystem::default()));
     let collisions     = Rc::new(RefCell::new(CollisionSystem::new()));
     let interpolation  = Rc::new(RefCell::new(InterpolationSystem::default()));
 
-    let camera = Rc::new(RefCell::new(SceneCamera::new()));
     player_control.borrow_mut().camera = Some(camera.clone());
 
     let systems: SystemList = vec![
-        player_control,
-        Rc::new(RefCell::new(ProjectileSystem::default())),
-        Rc::new(RefCell::new(PhysicsSystem::new(collisions.clone()))),
-        collisions.clone(),
-        Rc::new(RefCell::new(ProjectileHitSystem::new(
-            collisions.clone(),
-            camera.clone(),
-        ))),
-        interpolation.clone(),
-        Rc::new(RefCell::new(FollowSystem::default())),
-        Rc::new(RefCell::new(RenderSystem::default())),
-        Rc::new(RefCell::new(PlayerUISystem::default())),
-        Rc::new(RefCell::new(EnemySystem::default())),
+        (Simulation, player_control),
+        (
+            Simulation,
+            Rc::new(RefCell::new(ProjectileSystem::default())),
+        ),
+        (
+            Simulation,
+            Rc::new(RefCell::new(PhysicsSystem::new(collisions.clone()))),
+        ),
+        (Simulation, collisions.clone()),
+        (
+            Simulation,
+            Rc::new(RefCell::new(ProjectileHitSystem::new(
+                collisions.clone(),
+                camera.clone(),
+            ))),
+        ),
+        (Presentation, interpolation.clone()),
+        (Presentation, Rc::new(RefCell::new(FollowSystem::default()))),
+        (Presentation, Rc::new(RefCell::new(RenderSystem::default()))),
+        (
+            Presentation,
+            Rc::new(RefCell::new(PlayerUISystem::default())),
+        ),
+        (Presentation, Rc::new(RefCell::new(EnemySystem::default()))),
     ];
 
     let s = Systems
     {
         systems,
-        shaders_bottom: vec![Rc::new(RefCell::new(DeadSystem::new(camera.clone())))],
+        shaders_bottom: vec![(
+            Simulation,
+            Rc::new(RefCell::new(DeadSystem::new(camera.clone()))),
+        )],
         shaders: vec![
-            Rc::new(RefCell::new(FogOfWarSystem::new(player, camera.clone()))),
-            Rc::new(RefCell::new(WallShadowSystem::new(player, camera.clone()))),
+            (
+                Presentation,
+                Rc::new(RefCell::new(FogOfWarSystem::new(camera.clone()))),
+            ),
+            (
+                Presentation,
+                Rc::new(RefCell::new(WallShadowSystem::new(camera.clone()))),
+            ),
         ],
-        shaders_top: vec![Rc::new(RefCell::new(BloodVignetteSystem::new(
-            player,
-            camera.clone(),
-        )))],
+        shaders_top: vec![(
+            Presentation,
+            Rc::new(RefCell::new(BloodVignetteSystem::new(camera.clone()))),
+        )],
     };
 
-    // ── 5. Game loop ────────────────────────────────────────────────────────
+    // ── 6. Game loop ────────────────────────────────────────────────────────
     let step    = 1.0_f32 / 50.0;
     let mut acc = 0.0_f32;
 
@@ -264,6 +380,7 @@ fn main()
     {
         update_loop(
             &mut reg,
+            &mut net,
             &camera,
             cam,
             &mut pause,
@@ -278,7 +395,7 @@ fn main()
         { pause.visible = false; }
     }
 
-    // ── 6. Cleanup ──────────────────────────────────────────────────────────
+    // ── 7. Cleanup ──────────────────────────────────────────────────────────
     // Free GPU resources (shaders, UI textures) while the GL context is alive.
     drop(s);
     drop(pause);

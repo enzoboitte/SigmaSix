@@ -307,6 +307,7 @@ struct EncodedComponent
 type Collector =
     Box<dyn Fn(&mut Registry, &mut HashMap<u32, Vec<EncodedComponent>>) -> io::Result<()>>;
 type Decoder = Box<dyn Fn(&mut Registry, Entity, &[u8]) -> bool>;
+type Remover = Box<dyn Fn(&mut Registry, Entity)>;
 
 const STATE_VERSION: u8                = 1;
 const REPLICATION_ENVELOPE_SIZE: usize = 11;
@@ -317,6 +318,7 @@ pub struct EcsRegistrySnapshotSerializer
 {
     collectors: Vec<Collector>,
     decoders:   HashMap<u8, Decoder>,
+    removers:   Vec<(u8, Remover)>,
 }
 
 impl EcsRegistrySnapshotSerializer
@@ -368,6 +370,10 @@ impl EcsRegistrySnapshotSerializer
                 true
             }),
         );
+        self.removers.push((
+            component_id,
+            Box::new(|registry, entity| { registry.remove::<T>(entity); }),
+        ));
         Ok(())
     }
 
@@ -434,9 +440,17 @@ impl EcsRegistrySnapshotSerializer
         { return false; }
 
         let _suppress = registry.suppress_changes();
-        components
+        if !components
             .iter()
             .all(|component| (self.decoders[&component.id])(registry, entity, &component.bytes))
+        { return false; }
+        // The state is complete: registered components it doesn't carry were removed.
+        for (id, remove) in &self.removers
+        {
+            if !components.iter().any(|c| c.id == *id)
+            { remove(registry, entity); }
+        }
+        true
     }
 }
 
@@ -447,18 +461,45 @@ const UPDATE_KIND: u8         = 2;
 const DESTROY_KIND: u8        = 3;
 const MAX_STATE_SIZE: usize   = MAX_MESSAGE_SIZE - REPLICATION_ENVELOPE_SIZE;
 
+/// Default number of `publish` calls between two full (unchanged included) updates.
+pub const DEFAULT_RESYNC_INTERVAL: u32 = 60;
+
 /// Sends create (reliable), update (unreliable) and destroy (reliable)
 /// messages so each peer mirrors the published entity set.
-#[derive(Debug, Default)]
+///
+/// Updates are only sent for entities whose state changed since the last
+/// message to that peer; every `resync_interval` publishes, all entities are
+/// re-sent to recover from lost unreliable updates.
+#[derive(Debug)]
 pub struct EcsReplicationServer
 {
-    peer_entities: HashMap<u32, HashSet<u32>>,
+    /// Per peer: replicated entity id -> last state sent.
+    peer_entities:   HashMap<u32, HashMap<u32, Vec<u8>>>,
+    resync_interval: u32,
+    publishes:       u32,
+}
+
+impl Default for EcsReplicationServer
+{
+    fn default() -> Self
+    { Self::with_resync_interval(DEFAULT_RESYNC_INTERVAL) }
 }
 
 impl EcsReplicationServer
 {
     pub fn new() -> Self
     { Self::default() }
+
+    /// `interval == 1` sends every entity on every publish.
+    pub fn with_resync_interval(interval: u32) -> Self
+    {
+        Self
+        {
+            peer_entities:   HashMap::new(),
+            resync_interval: interval.max(1),
+            publishes:       0,
+        }
+    }
 
     pub fn publish(
         &mut self,
@@ -486,27 +527,37 @@ impl EcsReplicationServer
         let connected_set: HashSet<u32> = connected.iter().copied().collect();
         self.peer_entities
             .retain(|peer, _| connected_set.contains(peer));
+        let resync     = self.publishes % self.resync_interval == 0;
+        self.publishes = self.publishes.wrapping_add(1);
 
         for peer_id in connected
         {
             let known = self.peer_entities.entry(peer_id).or_default();
             for snapshot in snapshots
             {
-                if !known.contains(&snapshot.id)
+                match known.get_mut(&snapshot.id)
                 {
-                    let message = encode(CREATE_KIND, snapshot.id, server_tick, &snapshot.state)?;
-                    if server.send_reliable(peer_id, &message)?
-                    { known.insert(snapshot.id); }
-                }
-                if known.contains(&snapshot.id)
-                {
-                    let message = encode(UPDATE_KIND, snapshot.id, server_tick, &snapshot.state)?;
-                    server.send_snapshot(peer_id, &message)?;
+                    None =>
+                    {
+                        let message =
+                            encode(CREATE_KIND, snapshot.id, server_tick, &snapshot.state)?;
+                        if server.send_reliable(peer_id, &message)?
+                        { known.insert(snapshot.id, snapshot.state.clone()); }
+                    }
+                    Some(last) if resync || *last != snapshot.state =>
+                    {
+                        let message =
+                            encode(UPDATE_KIND, snapshot.id, server_tick, &snapshot.state)?;
+                        server.send_snapshot(peer_id, &message)?;
+                        last.clone_from(&snapshot.state);
+                    }
+                    Some(_) =>
+                    {}
                 }
             }
 
             let stale: Vec<u32> = known
-                .iter()
+                .keys()
                 .copied()
                 .filter(|id| !current.contains(id))
                 .collect();
@@ -1358,5 +1409,97 @@ mod tests
         let entity = replicated.expect("entity replicated");
         assert_eq!(*client_registry.get_untracked::<Pos>(entity), Pos(7));
         assert!(jumped, "server received client input");
+    }
+
+    #[derive(Debug, Default, Clone, PartialEq)]
+    struct Hp(u32);
+
+    #[test]
+    fn localhost_delta_updates_and_component_removal()
+    {
+        fn register_all(serializer: &mut EcsRegistrySnapshotSerializer)
+        {
+            register(serializer);
+            serializer
+                .register_component::<Hp>(
+                    2,
+                    |p, w| w.write_u32(p.0),
+                    |r, p| r.read_u32().map(|v| p.0 = v).is_some(),
+                )
+                .unwrap();
+        }
+
+        let mut server_registry = Registry::new();
+        let mut server          = ServerEcsAdapter::with_default_peers(
+            0,
+            "ecs-delta",
+            |r, _| {
+                let e = r.create();
+                r.add(e, Pos(1));
+                r.add(e, Hp(10));
+                e
+            },
+            |_, _, _| {},
+            |r, e| r.destroy(e),
+        )
+        .unwrap();
+        let port                   = server.local_port().unwrap();
+        let mut replication_server = EcsRegistryReplicationServer::new();
+        // No periodic resync: every update reaching the client comes from a change.
+        replication_server.replication = EcsReplicationServer::with_resync_interval(u32::MAX);
+        register_all(&mut replication_server.serializer);
+
+        let mut client_registry = Registry::new();
+        let mut client =
+            ClientEcsAdapter::new(Endpoint::new([127, 0, 0, 1], port), "ecs-delta").unwrap();
+        let mut replication_client = EcsRegistryReplicationClient::new(|r, _| r.create());
+        register_all(&mut replication_client.serializer);
+
+        let mut changed = false;
+        let mut done    = false;
+        for tick in 0..400
+        {
+            replication_server
+                .poll(&mut server, &mut server_registry)
+                .unwrap();
+            let replicated = replication_client
+                .replication
+                .entities
+                .values()
+                .copied()
+                .next();
+            if let (false, Some(_), Some(player)) = (
+                changed,
+                replicated,
+                server.entity_for_peer(client.peer_id()),
+            )
+            {
+                *server_registry.get_mut::<Pos>(player) = Pos(2);
+                server_registry.remove::<Hp>(player);
+                changed = true;
+            }
+            replication_server
+                .publish(&mut server, &mut server_registry, tick)
+                .unwrap();
+            replication_client
+                .poll(&mut client, &mut client_registry)
+                .unwrap();
+            if let (true, Some(e)) = (changed, replicated)
+            {
+                if client_registry
+                    .try_get_untracked::<Pos>(e)
+                    .is_some_and(|p| *p == Pos(2))
+                {
+                    assert!(
+                        !client_registry.has::<Hp>(e),
+                        "removed component replicated"
+                    );
+                    done = true;
+                    break;
+                }
+            }
+            sleep(Duration::from_millis(5));
+        }
+        assert!(done, "changed state reached the client");
     }
 }
