@@ -22,23 +22,19 @@ impl System for RenderSystem
         for e in r.entities_with::<Sprite>()
         {
             if let Some(t) = r.try_get_untracked::<Transform2D>(e)
-            {
-                order.push((e, t.z));
-            }
+            { order.push((e, t.z)); }
         }
         order.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
 
         for (e, _) in order
         {
-            let s = *r.get_untracked::<Sprite>(e);
+            let s     = *r.get_untracked::<Sprite>(e);
             let mut t = *r.get_untracked::<Transform2D>(e);
-            let pos = render_position(r, e);
-            t.x = pos.x;
-            t.y = pos.y;
+            let pos   = render_position(r, e);
+            t.x       = pos.x;
+            t.y       = pos.y;
             if let Some(sc) = r.try_get_untracked::<ShaderComponent>(e)
-            {
-                self.draw_with_shader(sc, &t, &s);
-            }
+            { self.draw_with_shader(sc, &t, &s); }
             else
             {
                 unsafe {
@@ -76,17 +72,17 @@ impl RenderSystem
             tex
         });
 
-        let fs = format!("assets/shaders/{}.fs", sc.name);
-        let sh = *self.shaders.load(&sc.name, None, Some(&fs));
+        let fs         = format!("assets/shaders/{}.fs", sc.name);
+        let sh         = *self.shaders.load(&sc.name, None, Some(&fs));
         let is_outline = sc.name == "outline";
-        let thickness = match sc.uniforms.get("thickness")
+        let thickness  = match sc.uniforms.get("thickness")
         {
             Some(ShaderUniform::Float(v)) => *v,
             _ => 3.0,
         };
 
-        let extra = if is_outline { 2.0 * thickness } else { 0.0 };
-        let width = s.w + extra;
+        let extra  = if is_outline { 2.0 * thickness } else { 0.0 };
+        let width  = s.w + extra;
         let height = s.h + extra;
         if is_outline
         {
@@ -99,9 +95,7 @@ impl RenderSystem
         {
             let loc = ShaderManager::location(&sh, name);
             if loc < 0
-            {
-                continue;
-            }
+            { continue; }
             match value
             {
                 ShaderUniform::Float(v) => ShaderManager::set_float(&sh, loc, *v),

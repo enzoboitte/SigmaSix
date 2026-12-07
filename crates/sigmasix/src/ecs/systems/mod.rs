@@ -4,6 +4,7 @@
 pub mod blood_vignette;
 pub mod collision;
 pub mod dead;
+pub mod enemie;
 pub mod fog_of_war;
 pub mod follow;
 pub mod interpolation;

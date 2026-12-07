@@ -18,10 +18,10 @@ pub const DEFAULT_PASSPHRASE: &str = match option_env!("SIGMA_YAML_KEY")
     None => "SigmaSix-default-asset-key",
 };
 
-const MAGIC: [u8; 4] = *b"SSYE";
-const VERSION: u8 = 1;
-const NONCE_SIZE: usize = 12;
-const TAG_SIZE: usize = 8;
+const MAGIC: [u8; 4]     = *b"SSYE";
+const VERSION: u8        = 1;
+const NONCE_SIZE: usize  = 12;
+const TAG_SIZE: usize    = 8;
 const HEADER_SIZE: usize = 8 + NONCE_SIZE + TAG_SIZE;
 
 fn quarter_round(x: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize)
@@ -41,9 +41,7 @@ fn quarter_round(x: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize)
 }
 
 fn load32(p: &[u8]) -> u32
-{
-    u32::from_le_bytes([p[0], p[1], p[2], p[3]])
-}
+{ u32::from_le_bytes([p[0], p[1], p[2], p[3]]) }
 
 /// ChaCha20 (RFC 8439, initial counter 1), XOR in place.
 fn chacha20(data: &mut [u8], key: &Key, nonce: &[u8])
@@ -51,14 +49,10 @@ fn chacha20(data: &mut [u8], key: &Key, nonce: &[u8])
     let mut state = [0u32; 16];
     state[..4].copy_from_slice(&[0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574]);
     for i in 0..8
-    {
-        state[4 + i] = load32(&key[i * 4..]);
-    }
+    { state[4 + i] = load32(&key[i * 4..]); }
     state[12] = 1;
     for i in 0..3
-    {
-        state[13 + i] = load32(&nonce[i * 4..]);
-    }
+    { state[13 + i] = load32(&nonce[i * 4..]); }
 
     for chunk in data.chunks_mut(64)
     {
@@ -76,38 +70,32 @@ fn chacha20(data: &mut [u8], key: &Key, nonce: &[u8])
         }
         let mut stream = [0u8; 64];
         for i in 0..16
-        {
-            stream[i * 4..i * 4 + 4].copy_from_slice(&x[i].wrapping_add(state[i]).to_le_bytes());
-        }
+        { stream[i * 4..i * 4 + 4].copy_from_slice(&x[i].wrapping_add(state[i]).to_le_bytes()); }
         for (d, s) in chunk.iter_mut().zip(stream.iter())
-        {
-            *d ^= s;
-        }
+        { *d ^= s; }
         state[12] = state[12].wrapping_add(1);
     }
 }
 
 fn splitmix(s: &mut u64) -> u64
 {
-    *s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    *s        = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let mut z = *s;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z         = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z         = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
 }
 
 fn fnv1a(mut h: u64, data: &[u8]) -> u64
 {
     for &b in data
-    {
-        h = (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01B3);
-    }
+    { h = (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01B3); }
     h
 }
 
 fn keyed_hash(key: &Key, domain: u64, data: &[u8]) -> u64
 {
-    let h = fnv1a(0xCBF2_9CE4_8422_2325 ^ domain, key);
+    let h     = fnv1a(0xCBF2_9CE4_8422_2325 ^ domain, key);
     let mut s = fnv1a(h, data);
     splitmix(&mut s)
 }
@@ -115,18 +103,16 @@ fn keyed_hash(key: &Key, domain: u64, data: &[u8]) -> u64
 /// Derives a 32-byte key from a passphrase (FNV-1a + splitmix64, 4096 rounds).
 pub fn derive_key(passphrase: &str) -> Key
 {
-    let p = passphrase.as_bytes();
+    let p        = passphrase.as_bytes();
     let mut seed = fnv1a(0xCBF2_9CE4_8422_2325, p);
     for _ in 0..4096
     {
         let v = splitmix(&mut seed);
-        seed = fnv1a(v, p);
+        seed  = fnv1a(v, p);
     }
     let mut out = [0u8; 32];
     for chunk in out.chunks_mut(8)
-    {
-        chunk.copy_from_slice(&splitmix(&mut seed).to_le_bytes());
-    }
+    { chunk.copy_from_slice(&splitmix(&mut seed).to_le_bytes()); }
     out
 }
 
@@ -140,38 +126,28 @@ fn global_key() -> MutexGuard<'static, Key>
 
 /// Replaces the global key with one derived from `passphrase`.
 pub fn set_key(passphrase: &str)
-{
-    *global_key() = derive_key(passphrase);
-}
+{ *global_key() = derive_key(passphrase); }
 
 /// Returns (a copy of) the current global key.
 pub fn key() -> Key
-{
-    *global_key()
-}
+{ *global_key() }
 
 /// True if `data` starts with the `SSYE` magic and is at least a full header.
 pub fn is_encrypted(data: &[u8]) -> bool
-{
-    data.len() >= HEADER_SIZE && data[..4] == MAGIC
-}
+{ data.len() >= HEADER_SIZE && data[..4] == MAGIC }
 
 /// Encrypts with the global key.
 pub fn encrypt(plain: &[u8]) -> Vec<u8>
-{
-    encrypt_with_key(plain, &key())
-}
+{ encrypt_with_key(plain, &key()) }
 
 /// Encrypts with an explicit key. The nonce is derived from the content
 /// (deterministic output, for reproducible builds).
 pub fn encrypt_with_key(plain: &[u8], k: &Key) -> Vec<u8>
 {
-    let mut seed = keyed_hash(k, 1, plain);
+    let mut seed  = keyed_hash(k, 1, plain);
     let mut nonce = [0u8; 16];
     for chunk in nonce.chunks_mut(8)
-    {
-        chunk.copy_from_slice(&splitmix(&mut seed).to_le_bytes());
-    }
+    { chunk.copy_from_slice(&splitmix(&mut seed).to_le_bytes()); }
     let tag = keyed_hash(k, 2, plain);
 
     let mut out = vec![0u8; HEADER_SIZE + plain.len()];
@@ -186,25 +162,19 @@ pub fn encrypt_with_key(plain: &[u8], k: &Key) -> Vec<u8>
 
 /// Decrypts with the global key. `None` if not `SSYE`, wrong version or bad tag.
 pub fn decrypt(data: &[u8]) -> Option<Vec<u8>>
-{
-    decrypt_with_key(data, &key())
-}
+{ decrypt_with_key(data, &key()) }
 
 /// Decrypts with an explicit key. `None` if not `SSYE`, wrong version or bad tag.
 pub fn decrypt_with_key(data: &[u8], k: &Key) -> Option<Vec<u8>>
 {
     if !is_encrypted(data) || data[4] != VERSION
-    {
-        return None;
-    }
+    { return None; }
     let mut out = data[HEADER_SIZE..].to_vec();
     chacha20(&mut out, k, &data[8..8 + NONCE_SIZE]);
     let mut tag_bytes = [0u8; 8];
     tag_bytes.copy_from_slice(&data[8 + NONCE_SIZE..HEADER_SIZE]);
     if u64::from_le_bytes(tag_bytes) != keyed_hash(k, 2, &out)
-    {
-        return None;
-    }
+    { return None; }
     Some(out)
 }
 
@@ -214,9 +184,7 @@ mod tests
     use super::*;
 
     fn hex(b: &[u8]) -> String
-    {
-        b.iter().map(|x| format!("{x:02x}")).collect()
-    }
+    { b.iter().map(|x| format!("{x:02x}")).collect() }
 
     #[test]
     fn chacha20_rfc8439_vector()
@@ -224,10 +192,8 @@ mod tests
         // RFC 8439 §2.4.2
         let mut key = [0u8; 32];
         for (i, b) in key.iter_mut().enumerate()
-        {
-            *b = i as u8;
-        }
-        let nonce = [0, 0, 0, 0, 0, 0, 0, 0x4a, 0, 0, 0, 0];
+        { *b = i as u8; }
+        let nonce    = [0, 0, 0, 0, 0, 0, 0, 0x4a, 0, 0, 0, 0];
         let mut data = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.".to_vec();
         chacha20(&mut data, &key, &nonce);
         assert!(hex(&data)
@@ -257,9 +223,9 @@ mod tests
     #[test]
     fn roundtrip_and_wrong_key()
     {
-        let k = derive_key("a");
+        let k     = derive_key("a");
         let plain = vec![7u8; 200];
-        let enc = encrypt_with_key(&plain, &k);
+        let enc   = encrypt_with_key(&plain, &k);
         assert!(is_encrypted(&enc));
         assert_eq!(decrypt_with_key(&enc, &k).as_deref(), Some(&plain[..]));
         assert_eq!(decrypt_with_key(&enc, &derive_key("b")), None);

@@ -18,11 +18,9 @@ impl System for PlayerUISystem
         for e in r.entities_with::<Player>()
         {
             if !r.has::<Tag>(e)
-            {
-                continue;
-            }
+            { continue; }
             let player = r.get::<Player>(e);
-            let pct = player.health as f32 / player.max_health as f32;
+            let pct    = player.health as f32 / player.max_health as f32;
             unsafe {
                 ffi::DrawRectangle(30, 30, 200, 20, GRAY);
                 ffi::DrawRectangle(30, 30, (200.0 * pct) as i32, 20, RED);

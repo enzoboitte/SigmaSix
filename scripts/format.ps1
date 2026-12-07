@@ -1,8 +1,8 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
-if (!(Test-Path Cargo.toml) -or !(Test-Path rust-format.yml) -or !(Test-Path rust-format-auto.yml) -or !(Test-Path crates -PathType Container)) {
-    throw "Cargo.toml, rust-format.yml, rust-format-auto.yml ou crates/ introuvable."
+if (!(Test-Path Cargo.toml) -or !(Test-Path rust-format.yml) -or !(Test-Path crates -PathType Container)) {
+    throw "Cargo.toml, rust-format.yml ou crates/ introuvable."
 }
 
 $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
@@ -37,10 +37,10 @@ if (!(Get-Command ast-grep -ErrorAction SilentlyContinue)) {
 $files = Get-ChildItem crates -Recurse -Filter *.rs | Where-Object { $_.FullName -notmatch '[\\/]target[\\/]' } | ForEach-Object { $_.FullName }
 Invoke-Checked rustfmt +nightly @files
 
-# Plusieurs passes : les littéraux imbriqués ne sont modifiés qu'une fois le parent traité.
+# Plusieurs passes : les éléments imbriqués ne sont modifiés qu'une fois le parent traité.
 do {
-    $out = & ast-grep scan --rule rust-format-auto.yml -U crates/ 2>&1
+    $out = & ast-grep scan --rule rust-format.yml -U crates/ 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Échec de ast-grep : $LASTEXITCODE" }
 } while ($out -match '^Applied')
 
-Invoke-Checked ast-grep scan --rule rust-format.yml --interactive crates/
+Invoke-Checked cargo +nightly run -q --manifest-path tools/align-eq/Cargo.toml --target-dir target/align-eq -- crates/

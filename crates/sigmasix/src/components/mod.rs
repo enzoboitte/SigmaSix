@@ -264,9 +264,7 @@ pub struct Enemy
 impl Default for Enemy
 {
     fn default() -> Self
-    {
-        Self { health: 100 }
-    }
+    { Self { health: 100 } }
 }
 
 #[derive(Debug, Clone, Copy)]

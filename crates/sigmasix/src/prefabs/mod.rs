@@ -37,27 +37,21 @@ pub const GRAY: Color = Color
 pub fn generate_uuid(prefix: &str) -> String
 {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut rng = rand::thread_rng();
-    let mut u = [b'-'; 36];
+    let mut rng          = rand::thread_rng();
+    let mut u            = [b'-'; 36];
     for (i, c) in u.iter_mut().enumerate()
     {
         if matches!(i, 8 | 13 | 18 | 23)
-        {
-            continue;
-        }
+        { continue; }
         *c = HEX[rng.gen_range(0..16)];
     }
     u[14] = b'4';
     u[19] = HEX[rng.gen_range(8..=11)];
     let u = String::from_utf8(u.to_vec()).expect("ascii");
     if prefix.is_empty()
-    {
-        u
-    }
+    { u }
     else
-    {
-        format!("{prefix}-{u}")
-    }
+    { format!("{prefix}-{u}") }
 }
 
 pub fn make_body(r: &mut Registry, x: f32, y: f32, w: f32, h: f32, c: Color) -> Entity

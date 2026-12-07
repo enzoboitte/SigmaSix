@@ -25,21 +25,15 @@ pub struct CollisionSystem
 impl CollisionSystem
 {
     pub fn new() -> Self
-    {
-        Self::default()
-    }
+    { Self::default() }
 
     /// Events published during the last fixed step.
     pub fn events(&self) -> &[CollisionEvent]
-    {
-        &self.events
-    }
+    { &self.events }
 
     /// Records a contact between two entities.
     pub fn record(&mut self, a: Entity, b: Entity, began: bool)
-    {
-        self.pending_events.push(CollisionEvent { a, b, began });
-    }
+    { self.pending_events.push(CollisionEvent { a, b, began }); }
 
     /// Feeds a rapier collision event. Entities are read from the `user_data`
     /// of the colliders' parent rigid bodies (falling back to the collider's own
@@ -51,15 +45,13 @@ impl CollisionSystem
         bodies: &RigidBodySet,
     )
     {
-        let (h1, h2) = (event.collider1(), event.collider2());
+        let (h1, h2)           = (event.collider1(), event.collider2());
         let (Some(a), Some(b)) = (
             Self::entity_of(h1, colliders, bodies),
             Self::entity_of(h2, colliders, bodies),
         )
         else
-        {
-            return;
-        };
+        { return; };
         self.record(a, b, event.started());
     }
 
@@ -70,7 +62,7 @@ impl CollisionSystem
     ) -> Option<Entity>
     {
         let collider = colliders.get(h)?;
-        let data = collider
+        let data     = collider
             .parent()
             .and_then(|bh| bodies.get(bh))
             .map(|body| body.user_data)

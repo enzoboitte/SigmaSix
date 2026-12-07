@@ -26,9 +26,7 @@ impl ProjectileHitSystem
     pub const KNOCKBACK_DURATION: f32 = 0.2;
 
     pub fn new(collisions: Rc<RefCell<CollisionSystem>>, camera: Rc<RefCell<SceneCamera>>) -> Self
-    {
-        Self { collisions, camera }
-    }
+    { Self { collisions, camera } }
 }
 
 fn trace_debug(msg: String)
@@ -49,47 +47,33 @@ impl System for ProjectileHitSystem
 {
     fn fixed_update(&mut self, r: &mut Registry, _dt: f32)
     {
-        let events: Vec<CollisionEvent> = self.collisions.borrow().events().to_vec();
+        let events: Vec<CollisionEvent>             = self.collisions.borrow().events().to_vec();
         let mut projectiles_to_destroy: Vec<Entity> = Vec::new();
 
         for event in events
         {
             if !event.began
-            {
-                continue;
-            }
+            { continue; }
 
             let (projectile, target) = if r.has::<Projectile>(event.a)
-            {
-                (event.a, event.b)
-            }
+            { (event.a, event.b) }
             else if r.has::<Projectile>(event.b)
-            {
-                (event.b, event.a)
-            }
+            { (event.b, event.a) }
             else
-            {
-                (NULL_ENTITY, NULL_ENTITY)
-            };
+            { (NULL_ENTITY, NULL_ENTITY) };
 
             if r.has::<Dead>(target)
-            {
-                continue;
-            }
+            { continue; }
             if projectile == NULL_ENTITY
-            {
-                continue;
-            }
+            { continue; }
             let owner = r.get::<Projectile>(projectile).owner;
             if owner == target
-            {
-                continue;
-            }
+            { continue; }
 
             if r.has::<Enemy>(target)
             {
                 let health = {
-                    let enemy = r.get::<Enemy>(target);
+                    let enemy    = r.get::<Enemy>(target);
                     enemy.health = (enemy.health - 10).max(0);
                     enemy.health
                 };
@@ -99,7 +83,7 @@ impl System for ProjectileHitSystem
                 if health <= 0
                 {
                     let t_target = *r.get::<Transform2D>(target);
-                    let t_owner = *r.get::<Transform2D>(owner);
+                    let t_owner  = *r.get::<Transform2D>(owner);
 
                     let mut dead = Dead::default();
                     dead.blood_trail.world_position = Vector3
@@ -121,7 +105,7 @@ impl System for ProjectileHitSystem
                             y: t_target.y,
                         },
                     );
-                    dead.owner = owner;
+                    dead.owner  = owner;
                     dead.target = target;
 
                     self.camera.borrow_mut().add_shake(1.5);
@@ -137,9 +121,7 @@ impl System for ProjectileHitSystem
         for projectile in projectiles_to_destroy
         {
             if r.has::<Projectile>(projectile)
-            {
-                r.destroy(projectile);
-            }
+            { r.destroy(projectile); }
         }
     }
 }

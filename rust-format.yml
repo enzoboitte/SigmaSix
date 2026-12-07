@@ -1,16 +1,42 @@
+# Accolade ouvrante des littéraux de struct multi-lignes à la ligne suivante.
+id: accolade-litteral
+language: Rust
+rule:
+  all:
+    - kind: struct_expression
+    - pattern: $S
+    - regex: '\A[^{\n]*\{[ \t]*\r?\n'
+transform:
+  NS:
+    replace:
+      source: $S
+      replace: '\A([^{\n]*?)[ \t]*\{'
+      by: "${1}\n{"
+fix: $NS
+---
+# Bloc d'une seule ligne de code : { code }
 id: blocs-courts
 language: Rust
 rule:
-  pattern:
-    context: 'fn f() { $$$BODY }'
-    selector: block
-  regex: '^\{\r?\n[ \t]*[^\r\n]*\S[ \t]*\r?\n[ \t]*\}$'
-  has:
-    all:
-      - nthChild: 1
-      - nthChild:
-          position: 1
-          reverse: true
-  not:
-    regex: '//|/\*|\*/'
-fix: '{ $$$BODY }'
+  all:
+    - kind: block
+    - pattern: $B
+    - regex: '\A\{[ \t]*\r?\n[ \t]*[^\r\n]*\S[ \t]*\r?\n[ \t]*\}\z'
+    - not:
+        regex: '//|/\*|\*/'
+transform:
+  NB:
+    replace:
+      source: $B
+      replace: '(?s)\A\{\s*(.*?)\s*\}\z'
+      by: '{ ${1} }'
+fix: $NB
+---
+# Bloc vide : {}
+id: blocs-vides
+language: Rust
+rule:
+  all:
+    - kind: block
+    - regex: '\A\{\s*\n\s*\}\z'
+fix: '{}'

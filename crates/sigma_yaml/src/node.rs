@@ -39,43 +39,31 @@ pub(crate) fn format_double(value: f64) -> String
     if value.is_nan()
     {
         return if value.is_sign_negative()
-        {
-            "-nan".into()
-        }
+        { "-nan".into() }
         else
-        {
-            "nan".into()
-        };
+        { "nan".into() };
     }
     if value.is_infinite()
     {
         return if value < 0.0
-        {
-            "-inf".into()
-        }
+        { "-inf".into() }
         else
-        {
-            "inf".into()
-        };
+        { "inf".into() };
     }
     if value == 0.0
     {
         return if value.is_sign_negative()
-        {
-            "-0".into()
-        }
+        { "-0".into() }
         else
-        {
-            "0".into()
-        };
+        { "0".into() };
     }
-    let sci = format!("{:.*e}", (PRECISION - 1) as usize, value);
+    let sci             = format!("{:.*e}", (PRECISION - 1) as usize, value);
     let (mantissa, exp) = sci.split_once('e').expect("exponent");
-    let exp: i32 = exp.parse().expect("exponent value");
+    let exp: i32        = exp.parse().expect("exponent value");
     if exp < -4 || exp >= PRECISION
     {
         let mantissa = trim_fraction(mantissa);
-        let sign = if exp < 0 { '-' } else { '+' };
+        let sign     = if exp < 0 { '-' } else { '+' };
         format!("{mantissa}e{sign}{:02}", exp.abs())
     }
     else
@@ -88,13 +76,9 @@ pub(crate) fn format_double(value: f64) -> String
 fn trim_fraction(s: &str) -> &str
 {
     if s.contains('.')
-    {
-        s.trim_end_matches('0').trim_end_matches('.')
-    }
+    { s.trim_end_matches('0').trim_end_matches('.') }
     else
-    {
-        s
-    }
+    { s }
 }
 
 impl Node
@@ -131,61 +115,39 @@ impl Node
 
     /// Shared immutable null node.
     pub fn null() -> &'static Node
-    {
-        &NULL_NODE
-    }
+    { &NULL_NODE }
 
     pub fn node_type(&self) -> NodeType
-    {
-        self.node_type
-    }
+    { self.node_type }
     pub fn is_null(&self) -> bool
-    {
-        self.node_type == NodeType::Null
-    }
+    { self.node_type == NodeType::Null }
     pub fn is_scalar(&self) -> bool
-    {
-        self.node_type == NodeType::Scalar
-    }
+    { self.node_type == NodeType::Scalar }
     pub fn is_sequence(&self) -> bool
-    {
-        self.node_type == NodeType::Sequence
-    }
+    { self.node_type == NodeType::Sequence }
     pub fn is_map(&self) -> bool
-    {
-        self.node_type == NodeType::Map
-    }
+    { self.node_type == NodeType::Map }
     pub fn size(&self) -> usize
-    {
-        self.items.len()
-    }
+    { self.items.len() }
 
     pub fn has(&self, key: &str) -> bool
-    {
-        self.find(key).is_some()
-    }
+    { self.find(key).is_some() }
 
     fn key_index(&self, key: &str) -> Option<usize>
-    {
-        self.keys.iter().position(|k| k == key)
-    }
+    { self.keys.iter().position(|k| k == key) }
 
     /// Child of a map by key (`None` if not a map or key missing).
     pub fn find(&self, key: &str) -> Option<&Node>
     {
         if self.node_type != NodeType::Map
-        {
-            return None;
-        }
+        { return None; }
         self.key_index(key).map(|i| &self.items[i])
     }
 
     pub fn find_mut(&mut self, key: &str) -> Option<&mut Node>
     {
         if self.node_type != NodeType::Map
-        {
-            return None;
-        }
+        { return None; }
         self.key_index(key).map(move |i| &mut self.items[i])
     }
 
@@ -209,13 +171,9 @@ impl Node
     pub fn entry(&mut self, key: &str) -> &mut Node
     {
         if self.node_type == NodeType::Null
-        {
-            self.node_type = NodeType::Map;
-        }
+        { self.node_type = NodeType::Map; }
         if self.node_type != NodeType::Map
-        {
-            panic!("yaml::Node : accès par clé sur un noeud qui n'est pas une map");
-        }
+        { panic!("yaml::Node : accès par clé sur un noeud qui n'est pas une map"); }
         let i = match self.key_index(key)
         {
             Some(i) => i,
@@ -231,21 +189,15 @@ impl Node
 
     /// Read-only access by key (null node if missing).
     pub fn get(&self, key: &str) -> &Node
-    {
-        self.find(key).unwrap_or(Node::null())
-    }
+    { self.find(key).unwrap_or(Node::null()) }
 
     /// Read-only access by index (null node if out of range or not a sequence).
     pub fn at(&self, index: usize) -> &Node
     {
         if self.node_type == NodeType::Sequence && index < self.items.len()
-        {
-            &self.items[index]
-        }
+        { &self.items[index] }
         else
-        {
-            Node::null()
-        }
+        { Node::null() }
     }
 
     /// Mutable access by index, growing the sequence as needed.
@@ -253,17 +205,11 @@ impl Node
     pub fn at_mut(&mut self, index: usize) -> &mut Node
     {
         if self.node_type == NodeType::Null
-        {
-            self.node_type = NodeType::Sequence;
-        }
+        { self.node_type = NodeType::Sequence; }
         if self.node_type != NodeType::Sequence
-        {
-            panic!("yaml::Node : accès par index sur un noeud qui n'est pas une séquence");
-        }
+        { panic!("yaml::Node : accès par index sur un noeud qui n'est pas une séquence"); }
         if index >= self.items.len()
-        {
-            self.items.resize_with(index + 1, Node::default);
-        }
+        { self.items.resize_with(index + 1, Node::default); }
         &mut self.items[index]
     }
 
@@ -271,13 +217,9 @@ impl Node
     pub fn push(&mut self, node: impl Into<Node>) -> &mut Node
     {
         if self.node_type == NodeType::Null
-        {
-            self.node_type = NodeType::Sequence;
-        }
+        { self.node_type = NodeType::Sequence; }
         if self.node_type != NodeType::Sequence
-        {
-            panic!("yaml::Node : push sur un noeud qui n'est pas une séquence");
-        }
+        { panic!("yaml::Node : push sur un noeud qui n'est pas une séquence"); }
         self.items.push(node.into());
         self.items.last_mut().expect("just pushed")
     }
@@ -293,53 +235,37 @@ impl Node
 
     /// Raw scalar text.
     pub fn raw(&self) -> &str
-    {
-        &self.value
-    }
+    { &self.value }
 
     pub fn as_string_or(&self, def: &str) -> String
     {
         if self.is_scalar()
-        {
-            self.value.clone()
-        }
+        { self.value.clone() }
         else
-        {
-            def.to_string()
-        }
+        { def.to_string() }
     }
     pub fn as_string(&self) -> String
-    {
-        self.as_string_or("")
-    }
+    { self.as_string_or("") }
 
     pub fn as_int_or(&self, def: i64) -> i64
     {
         if !self.is_scalar() || self.value.is_empty()
-        {
-            return def;
-        }
+        { return def; }
         let s = self.value.strip_prefix('+').unwrap_or(&self.value);
         if !s.starts_with('+')
         {
             if let Ok(v) = s.parse::<i64>()
-            {
-                return v;
-            }
+            { return v; }
         }
         self.as_double_or(def as f64) as i64
     }
     pub fn as_int(&self) -> i64
-    {
-        self.as_int_or(0)
-    }
+    { self.as_int_or(0) }
 
     pub fn as_double_or(&self, def: f64) -> f64
     {
         if !self.is_scalar() || self.value.is_empty()
-        {
-            return def;
-        }
+        { return def; }
         // strtod skips leading whitespace; the whole remainder must parse.
         self.value
             .trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
@@ -347,25 +273,17 @@ impl Node
             .unwrap_or(def)
     }
     pub fn as_double(&self) -> f64
-    {
-        self.as_double_or(0.0)
-    }
+    { self.as_double_or(0.0) }
 
     pub fn as_float_or(&self, def: f32) -> f32
-    {
-        self.as_double_or(def as f64) as f32
-    }
+    { self.as_double_or(def as f64) as f32 }
     pub fn as_float(&self) -> f32
-    {
-        self.as_float_or(0.0)
-    }
+    { self.as_float_or(0.0) }
 
     pub fn as_bool_or(&self, def: bool) -> bool
     {
         if !self.is_scalar()
-        {
-            return def;
-        }
+        { return def; }
         match self.value.to_ascii_lowercase().as_str()
         {
             "true" | "yes" | "on" | "1" => true,
@@ -374,9 +292,7 @@ impl Node
         }
     }
     pub fn as_bool(&self) -> bool
-    {
-        self.as_bool_or(false)
-    }
+    { self.as_bool_or(false) }
 
     /// Scalar → one element; sequence → each item as string; else empty.
     pub fn as_strings(&self) -> Vec<String>
@@ -402,106 +318,76 @@ impl Node
 
     /// Map keys, in insertion order.
     pub fn keys(&self) -> &[String]
-    {
-        &self.keys
-    }
+    { &self.keys }
     /// Children (map values or sequence items).
     pub fn items(&self) -> &[Node]
-    {
-        &self.items
-    }
+    { &self.items }
     pub fn items_mut(&mut self) -> &mut Vec<Node>
-    {
-        &mut self.items
-    }
+    { &mut self.items }
 }
 
 impl From<&str> for Node
 {
     fn from(v: &str) -> Self
-    {
-        Node::scalar(v.to_string())
-    }
+    { Node::scalar(v.to_string()) }
 }
 impl From<String> for Node
 {
     fn from(v: String) -> Self
-    {
-        Node::scalar(v)
-    }
+    { Node::scalar(v) }
 }
 impl From<&String> for Node
 {
     fn from(v: &String) -> Self
-    {
-        Node::scalar(v.clone())
-    }
+    { Node::scalar(v.clone()) }
 }
 impl From<bool> for Node
 {
     fn from(v: bool) -> Self
-    {
-        Node::scalar(if v { "true" } else { "false" }.to_string())
-    }
+    { Node::scalar(if v { "true" } else { "false" }.to_string()) }
 }
 impl From<i32> for Node
 {
     fn from(v: i32) -> Self
-    {
-        Node::scalar(v.to_string())
-    }
+    { Node::scalar(v.to_string()) }
 }
 impl From<i64> for Node
 {
     fn from(v: i64) -> Self
-    {
-        Node::scalar(v.to_string())
-    }
+    { Node::scalar(v.to_string()) }
 }
 impl From<f32> for Node
 {
     fn from(v: f32) -> Self
-    {
-        Node::scalar(format_double(v as f64))
-    }
+    { Node::scalar(format_double(v as f64)) }
 }
 impl From<f64> for Node
 {
     fn from(v: f64) -> Self
-    {
-        Node::scalar(format_double(v))
-    }
+    { Node::scalar(format_double(v)) }
 }
 
 impl Index<&str> for Node
 {
     type Output = Node;
     fn index(&self, key: &str) -> &Node
-    {
-        self.get(key)
-    }
+    { self.get(key) }
 }
 impl IndexMut<&str> for Node
 {
     fn index_mut(&mut self, key: &str) -> &mut Node
-    {
-        self.entry(key)
-    }
+    { self.entry(key) }
 }
 impl Index<usize> for Node
 {
     type Output = Node;
     fn index(&self, index: usize) -> &Node
-    {
-        self.at(index)
-    }
+    { self.at(index) }
 }
 impl IndexMut<usize> for Node
 {
     fn index_mut(&mut self, index: usize) -> &mut Node
-    {
-        self.at_mut(index)
-    }
+    { self.at_mut(index) }
 }
 
 #[cfg(test)]
@@ -528,7 +414,7 @@ mod tests
     fn sequence_access_and_push()
     {
         let mut n = Node::default();
-        n[2] = 5.into();
+        n[2]      = 5.into();
         assert!(n.is_sequence());
         assert_eq!(n.size(), 3);
         assert!(n[0].is_null());

@@ -57,9 +57,7 @@ pub struct SigmaConfigAudio
 impl Default for SigmaConfigAudio
 {
     fn default() -> Self
-    {
-        Self { volume: 80 }
-    }
+    { Self { volume: 80 } }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -112,17 +110,17 @@ impl ConfigFile
     {
         let mut data = SigmaConfig::default();
 
-        let w = &doc["Window"];
-        data.window.width = w["Width"].as_int_or(data.window.width as i64) as i32;
+        let w              = &doc["Window"];
+        data.window.width  = w["Width"].as_int_or(data.window.width as i64) as i32;
         data.window.height = w["Height"].as_int_or(data.window.height as i64) as i32;
-        data.window.title = w["Title"].as_string_or(&data.window.title);
-        data.window.fps = w["Fps"].as_int_or(data.window.fps as i64) as i32;
+        data.window.title  = w["Title"].as_string_or(&data.window.title);
+        data.window.fps    = w["Fps"].as_int_or(data.window.fps as i64) as i32;
 
-        let d = &doc["Debug"];
+        let d               = &doc["Debug"];
         data.debug.show_fps = d["ShowFps"].as_bool_or(data.debug.show_fps);
-        data.debug.log_lvl = d["LogLvl"].as_int_or(data.debug.log_lvl as i64) as i32;
+        data.debug.log_lvl  = d["LogLvl"].as_int_or(data.debug.log_lvl as i64) as i32;
 
-        let a = &doc["Audio"];
+        let a             = &doc["Audio"];
         data.audio.volume = a["Volume"].as_int_or(data.audio.volume as i64) as i32;
 
         data
@@ -138,7 +136,7 @@ mod tests
     fn loads_assets_config()
     {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/config.yml");
-        let cfg = ConfigFile::new(path);
+        let cfg  = ConfigFile::new(path);
         assert!(cfg.ok, "{}", cfg.error);
         assert_eq!(cfg.data.window.width, 800);
         assert_eq!(cfg.data.window.height, 600);

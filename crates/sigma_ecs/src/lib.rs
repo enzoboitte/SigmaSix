@@ -41,9 +41,7 @@ impl<'a> Change<'a>
     }
 
     pub fn component_as<T: 'static>(&self) -> Option<&'a T>
-    {
-        self.component.and_then(|c| c.downcast_ref::<T>())
-    }
+    { self.component.and_then(|c| c.downcast_ref::<T>()) }
 }
 
 pub type ChangeListener = Box<dyn FnMut(&Change<'_>)>;
@@ -75,9 +73,7 @@ pub struct ChangeSuppression
 impl Drop for ChangeSuppression
 {
     fn drop(&mut self)
-    {
-        self.depth.set(self.depth.get() - 1);
-    }
+    { self.depth.set(self.depth.get() - 1); }
 }
 
 trait Pool
@@ -91,21 +87,13 @@ trait Pool
 impl<T: 'static> Pool for HashMap<Entity, T>
 {
     fn remove(&mut self, e: Entity)
-    {
-        HashMap::remove(self, &e);
-    }
+    { HashMap::remove(self, &e); }
     fn component(&self, e: Entity) -> Option<&dyn Any>
-    {
-        self.get(&e).map(|c| c as &dyn Any)
-    }
+    { self.get(&e).map(|c| c as &dyn Any) }
     fn as_any(&self) -> &dyn Any
-    {
-        self
-    }
+    { self }
     fn as_any_mut(&mut self) -> &mut dyn Any
-    {
-        self
-    }
+    { self }
 }
 
 #[derive(Default)]
@@ -120,9 +108,7 @@ impl PendingChanges
     fn insert(&mut self, change: (Entity, TypeId))
     {
         if self.set.insert(change)
-        {
-            self.order.push(change);
-        }
+        { self.order.push(change); }
     }
     fn take(&mut self) -> Vec<(Entity, TypeId)>
     {
@@ -144,9 +130,7 @@ pub struct Registry
 impl Default for Registry
 {
     fn default() -> Self
-    {
-        Self::new()
-    }
+    { Self::new() }
 }
 
 impl Registry
@@ -178,9 +162,7 @@ impl Registry
         self.flush_changes();
         self.notify(&Change::entity_event(ChangeKind::EntityDestroyed, e));
         for pool in self.pools.values_mut()
-        {
-            pool.remove(e);
-        }
+        { pool.remove(e); }
     }
 
     pub fn add<T: 'static>(&mut self, e: Entity, component: T) -> &mut T
@@ -212,18 +194,14 @@ impl Registry
     {
         self.flush_changes();
         if !self.pool::<T>().is_some_and(|p| p.contains_key(&e))
-        {
-            return None;
-        }
+        { return None; }
         self.mark_changed(e, TypeId::of::<T>());
         self.pool_mut::<T>().get_mut(&e)
     }
 
     /// Alias of `get` (marks changed).
     pub fn get_mut<T: 'static>(&mut self, e: Entity) -> &mut T
-    {
-        self.get::<T>(e)
-    }
+    { self.get::<T>(e) }
 
     /// Read access without change tracking. Panics if missing.
     pub fn get_untracked<T: 'static>(&self, e: Entity) -> &T
@@ -233,9 +211,7 @@ impl Registry
     }
 
     pub fn try_get_untracked<T: 'static>(&self, e: Entity) -> Option<&T>
-    {
-        self.pool::<T>().and_then(|p| p.get(&e))
-    }
+    { self.pool::<T>().and_then(|p| p.get(&e)) }
 
     /// Mutable access without change tracking. Panics if missing.
     pub fn get_untracked_mut<T: 'static>(&mut self, e: Entity) -> &mut T
@@ -250,8 +226,8 @@ impl Registry
     {
         self.flush_changes();
         let tracking = self.tracking();
-        let type_id = TypeId::of::<T>();
-        let pool = self
+        let type_id  = TypeId::of::<T>();
+        let pool     = self
             .pools
             .entry(type_id)
             .or_insert_with(|| Box::new(HashMap::<Entity, T>::new()))
@@ -262,9 +238,7 @@ impl Registry
         {
             f(e, c);
             if tracking
-            {
-                self.pending.insert((e, type_id));
-            }
+            { self.pending.insert((e, type_id)); }
         }
         self.flush_changes();
     }
@@ -292,21 +266,15 @@ impl Registry
     pub fn flush_changes(&mut self)
     {
         if self.suppression_depth.get() != 0
-        {
-            return;
-        }
+        { return; }
         let Some(listener) = self.change_listener.as_mut()
         else
-        {
-            return;
-        };
+        { return; };
         for (entity, type_id) in self.pending.take()
         {
             let Some(pool) = self.pools.get(&type_id)
             else
-            {
-                continue;
-            };
+            { continue; };
             if let Some(component) = pool.component(entity)
             {
                 listener(&Change
@@ -333,14 +301,10 @@ impl Registry
     pub fn set_input_provider<F>(&mut self, provider: F)
     where
         F: Fn(Entity, &InputQuery, &InputValue) -> Option<InputValue> + 'static,
-    {
-        self.input_provider = Some(Box::new(provider));
-    }
+    { self.input_provider = Some(Box::new(provider)); }
 
     pub fn clear_input_provider(&mut self)
-    {
-        self.input_provider = None;
-    }
+    { self.input_provider = None; }
 
     pub fn query_input(
         &self,
@@ -355,28 +319,20 @@ impl Registry
     }
 
     fn tracking(&self) -> bool
-    {
-        self.suppression_depth.get() == 0 && self.change_listener.is_some()
-    }
+    { self.suppression_depth.get() == 0 && self.change_listener.is_some() }
 
     fn mark_changed(&mut self, e: Entity, type_id: TypeId)
     {
         if self.tracking()
-        {
-            self.pending.insert((e, type_id));
-        }
+        { self.pending.insert((e, type_id)); }
     }
 
     fn notify(&mut self, change: &Change<'_>)
     {
         if self.suppression_depth.get() != 0
-        {
-            return;
-        }
+        { return; }
         if let Some(listener) = self.change_listener.as_mut()
-        {
-            listener(change);
-        }
+        { listener(change); }
     }
 
     fn pool<T: 'static>(&self) -> Option<&HashMap<Entity, T>>
@@ -413,7 +369,7 @@ mod tests
     fn listen(reg: &mut Registry) -> Log
     {
         let log: Log = Rc::default();
-        let l = Rc::clone(&log);
+        let l        = Rc::clone(&log);
         reg.set_change_listener(move |c| {
             l.borrow_mut()
                 .push((c.kind, c.entity, c.component_as::<Pos>().map(|p| p.0)));
@@ -425,8 +381,8 @@ mod tests
     fn add_get_each_destroy()
     {
         let mut reg = Registry::new();
-        let a = reg.create();
-        let b = reg.create();
+        let a       = reg.create();
+        let b       = reg.create();
         assert_ne!(a, NULL_ENTITY);
         assert_ne!(a, b);
         reg.add(a, Pos(1));
@@ -452,8 +408,8 @@ mod tests
     fn change_notifications()
     {
         let mut reg = Registry::new();
-        let log = listen(&mut reg);
-        let e = reg.create();
+        let log     = listen(&mut reg);
+        let e       = reg.create();
         reg.add(e, Pos(1));
         assert_eq!(
             *log.borrow(),
@@ -494,10 +450,10 @@ mod tests
     fn suppression()
     {
         let mut reg = Registry::new();
-        let log = listen(&mut reg);
+        let log     = listen(&mut reg);
         {
             let _guard = reg.suppress_changes();
-            let e = reg.create();
+            let e      = reg.create();
             reg.add(e, Pos(1));
             reg.get::<Pos>(e).0 = 2;
             reg.flush_changes();
@@ -512,7 +468,7 @@ mod tests
     fn input_provider()
     {
         let mut reg = Registry::new();
-        let q = InputQuery
+        let q       = InputQuery
         {
             device: 1,
             action: 2,

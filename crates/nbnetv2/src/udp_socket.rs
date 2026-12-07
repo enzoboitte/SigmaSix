@@ -17,9 +17,7 @@ pub struct Endpoint
 impl Endpoint
 {
     pub fn new(address: [u8; 4], port: u16) -> Self
-    {
-        Self { address, port }
-    }
+    { Self { address, port } }
 
     /// Parses a dotted IPv4 address (e.g. `"127.0.0.1"`).
     pub fn from_ipv4(address: &str, port: u16) -> io::Result<Self>
@@ -38,9 +36,7 @@ impl Endpoint
     }
 
     fn to_socket_addr(self) -> SocketAddr
-    {
-        SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::from(self.address), self.port))
-    }
+    { SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::from(self.address), self.port)) }
 
     fn from_socket_addr(addr: SocketAddr) -> Self
     {
@@ -67,9 +63,7 @@ impl Endpoint
 impl fmt::Display for Endpoint
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result
-    {
-        write!(f, "{}:{}", Ipv4Addr::from(self.address), self.port)
-    }
+    { write!(f, "{}:{}", Ipv4Addr::from(self.address), self.port) }
 }
 
 /// A received datagram.
@@ -91,9 +85,7 @@ pub struct UdpSocket
 impl UdpSocket
 {
     pub fn new() -> Self
-    {
-        Self { socket: None }
-    }
+    { Self { socket: None } }
 
     fn open(endpoint: Endpoint) -> io::Result<StdUdpSocket>
     {
@@ -105,9 +97,7 @@ impl UdpSocket
     fn ensure_open(&mut self) -> io::Result<&StdUdpSocket>
     {
         if self.socket.is_none()
-        {
-            self.socket = Some(Self::open(Endpoint::default())?);
-        }
+        { self.socket = Some(Self::open(Endpoint::default())?); }
         Ok(self.socket.as_ref().expect("socket opened"))
     }
 
@@ -153,10 +143,8 @@ impl UdpSocket
     {
         let Some(socket) = &self.socket
         else
-        {
-            return Ok(None);
-        };
-        let mut buffer = [0u8; MAX_DATAGRAM_SIZE + 1];
+        { return Ok(None); };
+        let mut buffer         = [0u8; MAX_DATAGRAM_SIZE + 1];
         let (received, sender) = match socket.recv_from(&mut buffer)
         {
             Ok(result) => result,
@@ -166,9 +154,7 @@ impl UdpSocket
             Err(e) => return Err(e),
         };
         if received > MAX_DATAGRAM_SIZE
-        {
-            return Ok(None);
-        }
+        { return Ok(None); }
         Ok(Some(Datagram
         {
             sender:  Endpoint::from_socket_addr(sender),
@@ -203,7 +189,7 @@ mod tests
         assert!(server.receive().unwrap().is_none());
 
         let mut client = UdpSocket::new();
-        let target = Endpoint::new([127, 0, 0, 1], port);
+        let target     = Endpoint::new([127, 0, 0, 1], port);
         assert_eq!(client.send_to(target, b"hello").unwrap(), 5);
         assert!(client.send_to(target, &[0; MAX_DATAGRAM_SIZE + 1]).is_err());
 

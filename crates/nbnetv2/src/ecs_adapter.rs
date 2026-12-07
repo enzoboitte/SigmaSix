@@ -16,14 +16,10 @@ use crate::packet::{PacketReader, PacketWriter};
 use crate::udp_socket::Endpoint;
 
 fn invalid_input(message: &str) -> io::Error
-{
-    io::Error::new(io::ErrorKind::InvalidInput, message.to_string())
-}
+{ io::Error::new(io::ErrorKind::InvalidInput, message.to_string()) }
 
 fn length_error(message: &str) -> io::Error
-{
-    io::Error::new(io::ErrorKind::InvalidData, message.to_string())
-}
+{ io::Error::new(io::ErrorKind::InvalidData, message.to_string()) }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
@@ -97,41 +93,23 @@ pub struct ComponentWriter
 impl ComponentWriter
 {
     pub fn new() -> Self
-    {
-        Self::default()
-    }
+    { Self::default() }
     pub fn write_u8(&mut self, value: u8) -> bool
-    {
-        self.writer.write_u8(value)
-    }
+    { self.writer.write_u8(value) }
     pub fn write_u16(&mut self, value: u16) -> bool
-    {
-        self.writer.write_u16(value)
-    }
+    { self.writer.write_u16(value) }
     pub fn write_u32(&mut self, value: u32) -> bool
-    {
-        self.writer.write_u32(value)
-    }
+    { self.writer.write_u32(value) }
     pub fn write_u64(&mut self, value: u64) -> bool
-    {
-        self.writer.write_u64(value)
-    }
+    { self.writer.write_u64(value) }
     pub fn write_f32(&mut self, value: f32) -> bool
-    {
-        self.writer.write_f32(value)
-    }
+    { self.writer.write_f32(value) }
     pub fn write_string(&mut self, value: &str) -> bool
-    {
-        self.writer.write_string(value)
-    }
+    { self.writer.write_string(value) }
     pub fn write_bytes(&mut self, data: &[u8]) -> bool
-    {
-        self.writer.write_bytes(data)
-    }
+    { self.writer.write_bytes(data) }
     pub fn data(&self) -> &[u8]
-    {
-        self.writer.data()
-    }
+    { self.writer.data() }
 }
 
 /// Deserializes a single component payload.
@@ -150,37 +128,21 @@ impl<'a> ComponentReader<'a>
         }
     }
     pub fn read_u8(&mut self) -> Option<u8>
-    {
-        self.reader.read_u8()
-    }
+    { self.reader.read_u8() }
     pub fn read_u16(&mut self) -> Option<u16>
-    {
-        self.reader.read_u16()
-    }
+    { self.reader.read_u16() }
     pub fn read_u32(&mut self) -> Option<u32>
-    {
-        self.reader.read_u32()
-    }
+    { self.reader.read_u32() }
     pub fn read_u64(&mut self) -> Option<u64>
-    {
-        self.reader.read_u64()
-    }
+    { self.reader.read_u64() }
     pub fn read_f32(&mut self) -> Option<f32>
-    {
-        self.reader.read_f32()
-    }
+    { self.reader.read_f32() }
     pub fn read_string(&mut self) -> Option<String>
-    {
-        self.reader.read_string()
-    }
+    { self.reader.read_string() }
     pub fn read_bytes(&mut self, destination: &mut [u8]) -> bool
-    {
-        self.reader.read_bytes(destination)
-    }
+    { self.reader.read_bytes(destination) }
     pub fn remaining(&self) -> usize
-    {
-        self.reader.remaining()
-    }
+    { self.reader.remaining() }
 }
 
 pub type SpawnPlayer = Box<dyn FnMut(&mut Registry, u32) -> Entity>;
@@ -240,14 +202,10 @@ impl ServerEcsAdapter
     }
 
     pub fn local_port(&self) -> io::Result<u16>
-    {
-        self.server.local_port()
-    }
+    { self.server.local_port() }
 
     pub fn poll(&mut self, registry: &mut Registry) -> io::Result<Vec<Event>>
-    {
-        self.poll_with_intercept(registry, |_| false)
-    }
+    { self.poll_with_intercept(registry, |_| false) }
 
     /// Polls the server; messages for which `intercept` returns `true` are not
     /// forwarded to the command handler.
@@ -273,13 +231,9 @@ impl ServerEcsAdapter
                 EventType::Message =>
                 {
                     if intercept(event)
-                    {
-                        continue;
-                    }
+                    { continue; }
                     if let Some(player) = self.entity_for_peer(event.peer_id)
-                    {
-                        (self.handle_command)(registry, player, event);
-                    }
+                    { (self.handle_command)(registry, player, event); }
                 }
             }
         }
@@ -287,29 +241,19 @@ impl ServerEcsAdapter
     }
 
     pub fn entity_for_peer(&self, peer_id: u32) -> Option<Entity>
-    {
-        self.peer_entities.borrow().get(&peer_id).copied()
-    }
+    { self.peer_entities.borrow().get(&peer_id).copied() }
 
     pub fn peer_for_entity(&self, entity: Entity) -> Option<u32>
-    {
-        peer_for_entity(&self.peer_entities.borrow(), entity)
-    }
+    { peer_for_entity(&self.peer_entities.borrow(), entity) }
 
     pub fn connected_peer_ids(&self) -> Vec<u32>
-    {
-        self.peer_entities.borrow().keys().copied().collect()
-    }
+    { self.peer_entities.borrow().keys().copied().collect() }
 
     pub fn send_snapshot(&mut self, peer_id: u32, snapshot: &PacketWriter) -> io::Result<bool>
-    {
-        self.server.send_unreliable(peer_id, snapshot)
-    }
+    { self.server.send_unreliable(peer_id, snapshot) }
 
     pub fn send_reliable(&mut self, peer_id: u32, message: &PacketWriter) -> io::Result<bool>
-    {
-        self.server.send_reliable(peer_id, message)
-    }
+    { self.server.send_reliable(peer_id, message) }
 
     pub fn broadcast_snapshot(&mut self, snapshot: &PacketWriter) -> io::Result<usize>
     {
@@ -317,9 +261,7 @@ impl ServerEcsAdapter
         for peer in self.connected_peer_ids()
         {
             if self.server.send_unreliable(peer, snapshot)?
-            {
-                sent += 1;
-            }
+            { sent += 1; }
         }
         Ok(sent)
     }
@@ -335,9 +277,7 @@ impl ServerEcsAdapter
     {
         let Some(entity) = self.entity_for_peer(peer_id)
         else
-        {
-            return;
-        };
+        { return; };
         (self.remove_player)(registry, entity);
         self.peer_entities.borrow_mut().remove(&peer_id);
     }
@@ -368,7 +308,7 @@ type Collector =
     Box<dyn Fn(&mut Registry, &mut HashMap<u32, Vec<EncodedComponent>>) -> io::Result<()>>;
 type Decoder = Box<dyn Fn(&mut Registry, Entity, &[u8]) -> bool>;
 
-const STATE_VERSION: u8 = 1;
+const STATE_VERSION: u8                = 1;
 const REPLICATION_ENVELOPE_SIZE: usize = 11;
 
 /// Encodes/decodes registered components of an entity into a state blob.
@@ -382,9 +322,7 @@ pub struct EcsRegistrySnapshotSerializer
 impl EcsRegistrySnapshotSerializer
 {
     pub fn new() -> Self
-    {
-        Self::default()
-    }
+    { Self::default() }
 
     pub fn register_component<T: Default + 'static>(
         &mut self,
@@ -394,21 +332,15 @@ impl EcsRegistrySnapshotSerializer
     ) -> io::Result<()>
     {
         if component_id == 0
-        {
-            return Err(invalid_input("ECS component codec is invalid"));
-        }
+        { return Err(invalid_input("ECS component codec is invalid")); }
         if self.decoders.contains_key(&component_id)
-        {
-            return Err(invalid_input("ECS component ID is already registered"));
-        }
+        { return Err(invalid_input("ECS component ID is already registered")); }
 
         self.collectors.push(Box::new(move |registry, entities| {
             let mut failed = false;
             registry.each::<T, _>(|entity, component| {
                 if failed
-                {
-                    return;
-                }
+                { return; }
                 let mut payload = ComponentWriter::new();
                 if !encode(component, &mut payload)
                 {
@@ -422,20 +354,16 @@ impl EcsRegistrySnapshotSerializer
                 });
             });
             if failed
-            {
-                return Err(io::Error::other("Failed to encode ECS component"));
-            }
+            { return Err(io::Error::other("Failed to encode ECS component")); }
             Ok(())
         }));
         self.decoders.insert(
             component_id,
             Box::new(move |registry, entity, bytes| {
-                let mut reader = ComponentReader::new(bytes);
+                let mut reader    = ComponentReader::new(bytes);
                 let mut component = T::default();
                 if !decode(&mut reader, &mut component) || reader.remaining() != 0
-                {
-                    return false;
-                }
+                { return false; }
                 registry.add::<T>(entity, component);
                 true
             }),
@@ -445,44 +373,32 @@ impl EcsRegistrySnapshotSerializer
 
     pub fn collect(&self, registry: &mut Registry) -> io::Result<Vec<EcsEntitySnapshot>>
     {
-        let _suppress = registry.suppress_changes();
+        let _suppress                                         = registry.suppress_changes();
         let mut entities: HashMap<u32, Vec<EncodedComponent>> = HashMap::new();
         for collect_component in &self.collectors
-        {
-            collect_component(registry, &mut entities)?;
-        }
+        { collect_component(registry, &mut entities)?; }
 
         let mut snapshots = Vec::with_capacity(entities.len());
         for (id, components) in entities
         {
             if id == 0
-            {
-                return Err(invalid_input("Replicated entity IDs must be non-zero"));
-            }
+            { return Err(invalid_input("Replicated entity IDs must be non-zero")); }
             if components.len() > 255
-            {
-                return Err(length_error("Too many replicated components on entity"));
-            }
+            { return Err(length_error("Too many replicated components on entity")); }
 
             let mut state = PacketWriter::new();
             if !state.write_u8(STATE_VERSION) || !state.write_u8(components.len() as u8)
-            {
-                return Err(length_error("Failed to encode ECS entity state"));
-            }
+            { return Err(length_error("Failed to encode ECS entity state")); }
             for component in &components
             {
                 if component.bytes.len() > u16::MAX as usize
                     || !state.write_u8(component.id)
                     || !state.write_u16(component.bytes.len() as u16)
                     || !state.write_bytes(&component.bytes)
-                {
-                    return Err(length_error("ECS entity state exceeds packet limit"));
-                }
+                { return Err(length_error("ECS entity state exceeds packet limit")); }
             }
             if state.size() > MAX_MESSAGE_SIZE - REPLICATION_ENVELOPE_SIZE
-            {
-                return Err(length_error("ECS entity state exceeds message limit"));
-            }
+            { return Err(length_error("ECS entity state exceeds message limit")); }
             snapshots.push(EcsEntitySnapshot
             {
                 id,
@@ -496,38 +412,26 @@ impl EcsRegistrySnapshotSerializer
     {
         let mut reader = PacketReader::new(bytes);
         if reader.read_u8() != Some(STATE_VERSION)
-        {
-            return false;
-        }
+        { return false; }
         let Some(component_count) = reader.read_u8()
         else
-        {
-            return false;
-        };
+        { return false; };
 
         let mut components = Vec::with_capacity(component_count as usize);
         for _ in 0..component_count
         {
             let (Some(id), Some(size)) = (reader.read_u8(), reader.read_u16())
             else
-            {
-                return false;
-            };
+            { return false; };
             if size as usize > reader.remaining() || !self.decoders.contains_key(&id)
-            {
-                return false;
-            }
+            { return false; }
             let mut payload = vec![0u8; size as usize];
             if !reader.read_bytes(&mut payload)
-            {
-                return false;
-            }
+            { return false; }
             components.push(EncodedComponent { id, bytes: payload });
         }
         if reader.remaining() != 0
-        {
-            return false;
-        }
+        { return false; }
 
         let _suppress = registry.suppress_changes();
         components
@@ -536,12 +440,12 @@ impl EcsRegistrySnapshotSerializer
     }
 }
 
-const REPLICATION_MAGIC: u8 = 0xE7;
+const REPLICATION_MAGIC: u8   = 0xE7;
 const REPLICATION_VERSION: u8 = 1;
-const CREATE_KIND: u8 = 1;
-const UPDATE_KIND: u8 = 2;
-const DESTROY_KIND: u8 = 3;
-const MAX_STATE_SIZE: usize = MAX_MESSAGE_SIZE - REPLICATION_ENVELOPE_SIZE;
+const CREATE_KIND: u8         = 1;
+const UPDATE_KIND: u8         = 2;
+const DESTROY_KIND: u8        = 3;
+const MAX_STATE_SIZE: usize   = MAX_MESSAGE_SIZE - REPLICATION_ENVELOPE_SIZE;
 
 /// Sends create (reliable), update (unreliable) and destroy (reliable)
 /// messages so each peer mirrors the published entity set.
@@ -554,9 +458,7 @@ pub struct EcsReplicationServer
 impl EcsReplicationServer
 {
     pub fn new() -> Self
-    {
-        Self::default()
-    }
+    { Self::default() }
 
     pub fn publish(
         &mut self,
@@ -569,9 +471,7 @@ impl EcsReplicationServer
         for snapshot in snapshots
         {
             if snapshot.id == 0
-            {
-                return Err(invalid_input("Replicated entity IDs must be non-zero"));
-            }
+            { return Err(invalid_input("Replicated entity IDs must be non-zero")); }
             if snapshot.state.len() > MAX_STATE_SIZE
             {
                 return Err(length_error(
@@ -579,12 +479,10 @@ impl EcsReplicationServer
                 ));
             }
             if !current.insert(snapshot.id)
-            {
-                return Err(invalid_input("Duplicate replicated entity ID"));
-            }
+            { return Err(invalid_input("Duplicate replicated entity ID")); }
         }
 
-        let connected = server.connected_peer_ids();
+        let connected                   = server.connected_peer_ids();
         let connected_set: HashSet<u32> = connected.iter().copied().collect();
         self.peer_entities
             .retain(|peer, _| connected_set.contains(peer));
@@ -598,9 +496,7 @@ impl EcsReplicationServer
                 {
                     let message = encode(CREATE_KIND, snapshot.id, server_tick, &snapshot.state)?;
                     if server.send_reliable(peer_id, &message)?
-                    {
-                        known.insert(snapshot.id);
-                    }
+                    { known.insert(snapshot.id); }
                 }
                 if known.contains(&snapshot.id)
                 {
@@ -618,9 +514,7 @@ impl EcsReplicationServer
             {
                 let message = encode(DESTROY_KIND, entity, server_tick, &[])?;
                 if server.send_reliable(peer_id, &message)?
-                {
-                    known.remove(&entity);
-                }
+                { known.remove(&entity); }
             }
         }
         Ok(())
@@ -636,9 +530,7 @@ fn encode(kind: u8, id: u32, server_tick: u32, state: &[u8]) -> io::Result<Packe
         || !message.write_u32(id)
         || !message.write_u32(server_tick)
         || !message.write_bytes(state)
-    {
-        return Err(length_error("Failed to encode ECS replication message"));
-    }
+    { return Err(length_error("Failed to encode ECS replication message")); }
     Ok(message)
 }
 
@@ -673,11 +565,9 @@ impl EcsReplicationClient
     pub fn apply(&mut self, registry: &mut Registry, event: &Event) -> bool
     {
         let mut apply_state = self.apply_state.take();
-        let handled = self.apply_with(registry, event, |r, e, s| {
+        let handled         = self.apply_with(registry, event, |r, e, s| {
             if let Some(apply_state) = apply_state.as_mut()
-            {
-                apply_state(r, e, s);
-            }
+            { apply_state(r, e, s); }
         });
         self.apply_state = apply_state;
         handled
@@ -693,61 +583,39 @@ impl EcsReplicationClient
         let mut message = PacketReader::new(&event.data);
         if message.read_u8() != Some(REPLICATION_MAGIC)
             || message.read_u8() != Some(REPLICATION_VERSION)
-        {
-            return false;
-        }
+        { return false; }
         let Some(kind) = message.read_u8()
         else
-        {
-            return false;
-        };
+        { return false; };
         if !(CREATE_KIND..=DESTROY_KIND).contains(&kind)
-        {
-            return false;
-        }
+        { return false; }
         let Some(id) = message.read_u32()
         else
-        {
-            return false;
-        };
+        { return false; };
         if id == 0
-        {
-            return false;
-        }
+        { return false; }
         let Some(server_tick) = message.read_u32()
         else
-        {
-            return false;
-        };
+        { return false; };
 
         if kind == DESTROY_KIND
         {
             if event.delivery != Delivery::ReliableOrdered || message.remaining() != 0
-            {
-                return false;
-            }
+            { return false; }
             if let Some(entity) = self.entities.remove(&id)
-            {
-                registry.destroy(entity);
-            }
+            { registry.destroy(entity); }
             self.last_server_tick = server_tick;
             return true;
         }
 
         if kind == CREATE_KIND && event.delivery != Delivery::ReliableOrdered
-        {
-            return false;
-        }
+        { return false; }
         if kind == UPDATE_KIND && event.delivery != Delivery::UnreliableOrdered
-        {
-            return false;
-        }
+        { return false; }
 
         let mut state = vec![0u8; message.remaining()];
         if !message.read_bytes(&mut state)
-        {
-            return false;
-        }
+        { return false; }
 
         let entity = match self.entities.get(&id)
         {
@@ -772,20 +640,14 @@ impl EcsReplicationClient
     pub fn clear(&mut self, registry: &mut Registry)
     {
         for (_, entity) in self.entities.drain()
-        {
-            registry.destroy(entity);
-        }
+        { registry.destroy(entity); }
     }
 
     pub fn entity_for(&self, network_id: u32) -> Option<Entity>
-    {
-        self.entities.get(&network_id).copied()
-    }
+    { self.entities.get(&network_id).copied() }
 
     pub fn last_server_tick(&self) -> u32
-    {
-        self.last_server_tick
-    }
+    { self.last_server_tick }
 }
 
 pub mod detail
@@ -831,36 +693,24 @@ pub mod detail
             || !packet.write_u32(INPUT_MAGIC)
             || !packet.write_u8(1)
             || !packet.write_u8(records.len() as u8)
-        {
-            return false;
-        }
+        { return false; }
 
         for record in records
         {
             if !packet.write_u8(record.key.device)
                 || !packet.write_u8(record.key.action)
                 || !packet.write_u32(record.key.code as u32)
-            {
-                return false;
-            }
+            { return false; }
             let action = record.key.action;
-            let ok = if action == InputAction::Vector2 as u8
-            {
-                packet.write_f32(record.x) && packet.write_f32(record.y)
-            }
+            let ok     = if action == InputAction::Vector2 as u8
+            { packet.write_f32(record.x) && packet.write_f32(record.y) }
             else if action == InputAction::Scalar as u8
                 || action == InputAction::ScalarEvent as u8
-            {
-                packet.write_f32(record.x)
-            }
+            { packet.write_f32(record.x) }
             else
-            {
-                packet.write_u8(record.button as u8)
-            };
+            { packet.write_u8(record.button as u8) };
             if !ok
-            {
-                return false;
-            }
+            { return false; }
         }
         true
     }
@@ -869,14 +719,10 @@ pub mod detail
     {
         let mut reader = PacketReader::new(&event.data);
         if reader.read_u32() != Some(INPUT_MAGIC) || reader.read_u8() != Some(1)
-        {
-            return false;
-        }
+        { return false; }
         let Some(count) = reader.read_u8()
         else
-        {
-            return false;
-        };
+        { return false; };
 
         records.clear();
         records.reserve(count as usize);
@@ -886,9 +732,7 @@ pub mod detail
             let (Some(device), Some(action), Some(code)) =
                 (reader.read_u8(), reader.read_u8(), reader.read_u32())
             else
-            {
-                return false;
-            };
+            { return false; };
             record.key = InputKey
             {
                 device,
@@ -896,27 +740,19 @@ pub mod detail
                 code: code as i32,
             };
             if InputDevice::from_u8(device).is_none()
-            {
-                return false;
-            }
+            { return false; }
             let Some(action) = InputAction::from_u8(action)
             else
-            {
-                return false;
-            };
+            { return false; };
             match action
             {
                 InputAction::Vector2 =>
                 {
                     let (Some(x), Some(y)) = (reader.read_f32(), reader.read_f32())
                     else
-                    {
-                        return false;
-                    };
+                    { return false; };
                     if !x.is_finite() || !y.is_finite()
-                    {
-                        return false;
-                    }
+                    { return false; }
                     record.x = x;
                     record.y = y;
                 }
@@ -924,13 +760,9 @@ pub mod detail
                 {
                     let Some(x) = reader.read_f32()
                     else
-                    {
-                        return false;
-                    };
+                    { return false; };
                     if !x.is_finite()
-                    {
-                        return false;
-                    }
+                    { return false; }
                     record.x = x;
                 }
                 InputAction::Pressed
@@ -945,9 +777,7 @@ pub mod detail
             }
 
             if is_edge(action) != (event.delivery == Delivery::ReliableOrdered)
-            {
-                return false;
-            }
+            { return false; }
             records.push(record);
         }
         reader.remaining() == 0
@@ -983,10 +813,8 @@ pub mod detail
         ) -> Option<InputValue>
         {
             if !connected
-            {
-                return None;
-            }
-            let key = InputKey::from(query);
+            { return None; }
+            let key    = InputKey::from(query);
             let record = |button| InputRecord
             {
                 key,
@@ -1000,30 +828,20 @@ pub mod detail
                 Some(InputAction::Pressed | InputAction::Released | InputAction::PressedRepeat) =>
                 {
                     if local_value.button || local_value.x != 0.0
-                    {
-                        self.edges.insert(key, record(true));
-                    }
+                    { self.edges.insert(key, record(true)); }
                 }
                 Some(InputAction::ScalarEvent) =>
                 {
                     if local_value.x != 0.0
-                    {
-                        self.edge_events.push(record(true));
-                    }
+                    { self.edge_events.push(record(true)); }
                 }
                 _ =>
-                {
-                    self.states.insert(key, record(local_value.button));
-                }
+                { self.states.insert(key, record(local_value.button)); }
             }
             if action == Some(InputAction::Vector2)
-            {
-                Some(*local_value)
-            }
+            { Some(*local_value) }
             else
-            {
-                Some(InputValue::default())
-            }
+            { Some(InputValue::default()) }
         }
 
         pub fn flush(&mut self, client: &mut ClientEcsAdapter) -> io::Result<()>
@@ -1052,26 +870,16 @@ pub mod detail
         ) -> io::Result<()>
         {
             if records.is_empty()
-            {
-                return Ok(());
-            }
+            { return Ok(()); }
             let mut packet = PacketWriter::new();
             if !encode_input_packet(records, &mut packet)
-            {
-                return Err(length_error("Input frame exceeds the packet limit"));
-            }
+            { return Err(length_error("Input frame exceeds the packet limit")); }
             let sent = if reliable
-            {
-                client.send_command(&packet)?
-            }
+            { client.send_command(&packet)? }
             else
-            {
-                client.send_input(&packet)?
-            };
+            { client.send_input(&packet)? };
             if !sent
-            {
-                return Err(io::Error::other("Failed to send network input frame"));
-            }
+            { return Err(io::Error::other("Failed to send network input frame")); }
             Ok(())
         }
     }
@@ -1103,7 +911,7 @@ pub mod detail
             self.frame += 1;
             self.event_queues.clear();
             self.event_offsets.clear();
-            let frame = self.frame;
+            let frame      = self.frame;
             let last_frame = &self.last_frame;
             self.states.retain(|key, _| {
                 let edge = matches!(
@@ -1119,14 +927,10 @@ pub mod detail
         pub fn receive(&mut self, event: &Event) -> bool
         {
             if !event.data.starts_with(b"INP1")
-            {
-                return false;
-            }
+            { return false; }
             let mut records = Vec::new();
             if !decode_input_packet(event, &mut records)
-            {
-                return true;
-            }
+            { return true; }
             self.last_frame.insert(event.peer_id, self.frame);
             for record in records
             {
@@ -1142,13 +946,9 @@ pub mod detail
                     y:      record.y,
                 };
                 if record.key.action == InputAction::ScalarEvent as u8
-                {
-                    self.event_queues.entry(key).or_default().push(value);
-                }
+                { self.event_queues.entry(key).or_default().push(value); }
                 else
-                {
-                    self.states.insert(key, value);
-                }
+                { self.states.insert(key, value); }
             }
             true
         }
@@ -1162,7 +962,7 @@ pub mod detail
         ) -> Option<InputValue>
         {
             let peer = peer?;
-            let key = PeerInputKey
+            let key  = PeerInputKey
             {
                 peer,
                 key: InputKey::from(query),
@@ -1212,9 +1012,7 @@ pub struct EcsRegistryReplicationServer
 impl EcsRegistryReplicationServer
 {
     pub fn new() -> Self
-    {
-        Self::default()
-    }
+    { Self::default() }
 
     pub fn poll(
         &mut self,
@@ -1222,7 +1020,7 @@ impl EcsRegistryReplicationServer
         registry: &mut Registry,
     ) -> io::Result<Vec<Event>>
     {
-        self.input_binding = Rc::new(());
+        self.input_binding  = Rc::new(());
         let alive: Weak<()> = Rc::downgrade(&self.input_binding);
         self.input_relay.borrow_mut().begin_frame();
         let relay = Rc::clone(&self.input_relay);
@@ -1308,14 +1106,12 @@ impl EcsRegistryReplicationClient
 
     pub fn apply(&mut self, registry: &mut Registry, event: &Event) -> bool
     {
-        let _suppress = registry.suppress_changes();
-        let serializer = &self.serializer;
+        let _suppress         = registry.suppress_changes();
+        let serializer        = &self.serializer;
         let mut state_applied = true;
-        let handled = self
+        let handled           = self
             .replication
-            .apply_with(registry, event, |r, entity, state| {
-                state_applied = serializer.apply(r, entity, state);
-            });
+            .apply_with(registry, event, |r, entity, state| { state_applied = serializer.apply(r, entity, state); });
         handled && state_applied
     }
 
@@ -1325,24 +1121,20 @@ impl EcsRegistryReplicationClient
         registry: &mut Registry,
     ) -> io::Result<Vec<Event>>
     {
-        self.input_binding = Rc::new(());
+        self.input_binding  = Rc::new(());
         let alive: Weak<()> = Rc::downgrade(&self.input_binding);
-        let relay = Rc::clone(&self.input_relay);
-        let connected = Rc::clone(&client.connected_flag);
+        let relay           = Rc::clone(&self.input_relay);
+        let connected       = Rc::clone(&client.connected_flag);
         registry.set_input_provider(move |_, query, local| {
             alive.upgrade()?;
             relay.borrow_mut().query(query, local, connected.get())
         });
         self.input_relay.borrow_mut().flush(client)?;
-        let events = client.poll(registry, |r, event| {
-            self.apply(r, event);
-        })?;
+        let events = client.poll(registry, |r, event| { self.apply(r, event); })?;
         if events
             .iter()
             .any(|e| e.event_type == EventType::Disconnected)
-        {
-            self.clear(registry);
-        }
+        { self.clear(registry); }
         Ok(events)
     }
 
@@ -1353,14 +1145,10 @@ impl EcsRegistryReplicationClient
     }
 
     pub fn entity_for(&self, id: u32) -> Option<Entity>
-    {
-        self.replication.entity_for(id)
-    }
+    { self.replication.entity_for(id) }
 
     pub fn last_server_tick(&self) -> u32
-    {
-        self.replication.last_server_tick()
-    }
+    { self.replication.last_server_tick() }
 }
 
 /// Client side: connects to a server and feeds received messages to the registry.
@@ -1396,32 +1184,22 @@ impl ClientEcsAdapter
         for event in &events
         {
             if event.event_type == EventType::Message
-            {
-                apply_snapshot(registry, event);
-            }
+            { apply_snapshot(registry, event); }
         }
         Ok(events)
     }
 
     pub fn connected(&self) -> bool
-    {
-        self.client.connected()
-    }
+    { self.client.connected() }
 
     pub fn peer_id(&self) -> u32
-    {
-        self.client.peer_id()
-    }
+    { self.client.peer_id() }
 
     pub fn send_input(&mut self, input: &PacketWriter) -> io::Result<bool>
-    {
-        self.client.send_unreliable(input)
-    }
+    { self.client.send_unreliable(input) }
 
     pub fn send_command(&mut self, command: &PacketWriter) -> io::Result<bool>
-    {
-        self.client.send_reliable(command)
-    }
+    { self.client.send_reliable(command) }
 
     pub fn disconnect(&mut self) -> io::Result<()>
     {
@@ -1462,13 +1240,13 @@ mod tests
         assert!(codec_err.is_err());
 
         let mut source = Registry::new();
-        let e = source.create();
+        let e          = source.create();
         source.add(e, Pos(42));
         let snapshots = serializer.collect(&mut source).unwrap();
         assert_eq!(snapshots.len(), 1);
 
         let mut target = Registry::new();
-        let t = target.create();
+        let t          = target.create();
         assert!(serializer.apply(&mut target, t, &snapshots[0].state));
         assert_eq!(target.get_untracked::<Pos>(t), &Pos(42));
         assert!(!serializer.apply(&mut target, t, &[2, 0]));
@@ -1508,7 +1286,7 @@ mod tests
     fn localhost_replication_and_input()
     {
         let mut server_registry = Registry::new();
-        let mut server = ServerEcsAdapter::with_default_peers(
+        let mut server          = ServerEcsAdapter::with_default_peers(
             0,
             "ecs-test",
             |r, _| {
@@ -1520,7 +1298,7 @@ mod tests
             |r, e| r.destroy(e),
         )
         .unwrap();
-        let port = server.local_port().unwrap();
+        let port                   = server.local_port().unwrap();
         let mut replication_server = EcsRegistryReplicationServer::new();
         register(&mut replication_server.serializer);
 
@@ -1537,7 +1315,7 @@ mod tests
             code:   32,
         };
         let mut replicated = None;
-        let mut jumped = false;
+        let mut jumped     = false;
         for tick in 0..400
         {
             replication_server
@@ -1574,9 +1352,7 @@ mod tests
                     .next();
             }
             if replicated.is_some() && jumped
-            {
-                break;
-            }
+            { break; }
             sleep(Duration::from_millis(5));
         }
         let entity = replicated.expect("entity replicated");

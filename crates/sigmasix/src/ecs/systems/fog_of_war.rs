@@ -49,9 +49,7 @@ impl Drop for FogOfWarSystem
     fn drop(&mut self)
     {
         if self.shader.id != 0
-        {
-            unsafe { ffi::UnloadShader(self.shader) };
-        }
+        { unsafe { ffi::UnloadShader(self.shader) }; }
     }
 }
 
@@ -62,12 +60,10 @@ impl System for FogOfWarSystem
         if self.shader.id == 0
             || !r.has::<Transform2D>(self.player)
             || !r.has::<FogOfWar>(self.player)
-        {
-            return;
-        }
+        { return; }
 
-        let p = render_position(r, self.player);
-        let fog = *r.get_untracked::<FogOfWar>(self.player);
+        let p      = render_position(r, self.player);
+        let fog    = *r.get_untracked::<FogOfWar>(self.player);
         let screen = self.camera.borrow().world_to_screen(Vector3
         {
             x: p.x,

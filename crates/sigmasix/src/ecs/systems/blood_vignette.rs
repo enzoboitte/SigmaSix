@@ -59,24 +59,20 @@ impl Drop for BloodVignetteSystem
     fn drop(&mut self)
     {
         if self.shader.id != 0
-        {
-            unsafe { ffi::UnloadShader(self.shader) };
-        }
+        { unsafe { ffi::UnloadShader(self.shader) }; }
     }
 }
 
 impl System for BloodVignetteSystem
 {
     fn update(&mut self, _r: &mut Registry, dt: f32)
-    {
-        self.elapsed += dt;
-    }
+    { self.elapsed += dt; }
 
     fn fixed_update(&mut self, r: &mut Registry, _dt: f32)
     {
         let mut intensity = self.intensity;
         r.each::<Player, _>(|_, p| {
-            let val = p.health as f32 / p.max_health as f32;
+            let val   = p.health as f32 / p.max_health as f32;
             intensity = MAX_INTENSITY * (1.0 - val);
         });
         self.intensity = intensity;
@@ -85,9 +81,7 @@ impl System for BloodVignetteSystem
     fn draw(&mut self, r: &mut Registry)
     {
         if self.shader.id == 0 || !r.has::<Transform2D>(self.player)
-        {
-            return;
-        }
+        { return; }
 
         let (w, h) = unsafe { (ffi::GetScreenWidth(), ffi::GetScreenHeight()) };
         let shader = &self.shader;

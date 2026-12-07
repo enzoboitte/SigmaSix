@@ -20,73 +20,49 @@ pub struct PacketWriter
 impl PacketWriter
 {
     pub fn new() -> Self
-    {
-        Self::default()
-    }
+    { Self::default() }
 
     fn write_le(&mut self, le: &[u8]) -> bool
     {
         if le.len() > MAX_DATAGRAM_SIZE - self.bytes.len()
-        {
-            return false;
-        }
+        { return false; }
         self.bytes.extend_from_slice(le);
         true
     }
 
     pub fn write_u8(&mut self, value: u8) -> bool
-    {
-        self.write_le(&value.to_le_bytes())
-    }
+    { self.write_le(&value.to_le_bytes()) }
 
     pub fn write_u16(&mut self, value: u16) -> bool
-    {
-        self.write_le(&value.to_le_bytes())
-    }
+    { self.write_le(&value.to_le_bytes()) }
 
     pub fn write_u32(&mut self, value: u32) -> bool
-    {
-        self.write_le(&value.to_le_bytes())
-    }
+    { self.write_le(&value.to_le_bytes()) }
 
     pub fn write_u64(&mut self, value: u64) -> bool
-    {
-        self.write_le(&value.to_le_bytes())
-    }
+    { self.write_le(&value.to_le_bytes()) }
 
     pub fn write_f32(&mut self, value: f32) -> bool
-    {
-        self.write_u32(value.to_bits())
-    }
+    { self.write_u32(value.to_bits()) }
 
     pub fn write_bytes(&mut self, data: &[u8]) -> bool
-    {
-        self.write_le(data)
-    }
+    { self.write_le(data) }
 
     pub fn write_string(&mut self, value: &str) -> bool
     {
         if value.len() > u16::MAX as usize || value.len() + 2 > MAX_DATAGRAM_SIZE - self.bytes.len()
-        {
-            return false;
-        }
+        { return false; }
         self.write_u16(value.len() as u16) && self.write_bytes(value.as_bytes())
     }
 
     pub fn data(&self) -> &[u8]
-    {
-        &self.bytes
-    }
+    { &self.bytes }
 
     pub fn size(&self) -> usize
-    {
-        self.bytes.len()
-    }
+    { self.bytes.len() }
 
     pub fn into_bytes(self) -> Vec<u8>
-    {
-        self.bytes
-    }
+    { self.bytes }
 }
 
 /// Reads values sequentially from a byte slice.
@@ -104,16 +80,12 @@ pub struct PacketReader<'a>
 impl<'a> PacketReader<'a>
 {
     pub fn new(data: &'a [u8]) -> Self
-    {
-        Self { data, offset: 0 }
-    }
+    { Self { data, offset: 0 } }
 
     fn take<const N: usize>(&mut self) -> Option<[u8; N]>
     {
         if N > self.remaining()
-        {
-            return None;
-        }
+        { return None; }
         let mut out = [0u8; N];
         out.copy_from_slice(&self.data[self.offset..self.offset + N]);
         self.offset += N;
@@ -121,38 +93,26 @@ impl<'a> PacketReader<'a>
     }
 
     pub fn read_u8(&mut self) -> Option<u8>
-    {
-        self.take::<1>().map(u8::from_le_bytes)
-    }
+    { self.take::<1>().map(u8::from_le_bytes) }
 
     pub fn read_u16(&mut self) -> Option<u16>
-    {
-        self.take::<2>().map(u16::from_le_bytes)
-    }
+    { self.take::<2>().map(u16::from_le_bytes) }
 
     pub fn read_u32(&mut self) -> Option<u32>
-    {
-        self.take::<4>().map(u32::from_le_bytes)
-    }
+    { self.take::<4>().map(u32::from_le_bytes) }
 
     pub fn read_u64(&mut self) -> Option<u64>
-    {
-        self.take::<8>().map(u64::from_le_bytes)
-    }
+    { self.take::<8>().map(u64::from_le_bytes) }
 
     pub fn read_f32(&mut self) -> Option<f32>
-    {
-        self.read_u32().map(f32::from_bits)
-    }
+    { self.read_u32().map(f32::from_bits) }
 
     /// Fills `destination` entirely from the packet.
     pub fn read_bytes(&mut self, destination: &mut [u8]) -> bool
     {
         let size = destination.len();
         if size > self.remaining()
-        {
-            return false;
-        }
+        { return false; }
         destination.copy_from_slice(&self.data[self.offset..self.offset + size]);
         self.offset += size;
         true
@@ -164,18 +124,14 @@ impl<'a> PacketReader<'a>
     {
         let length = self.read_u16()? as usize;
         if length > self.remaining()
-        {
-            return None;
-        }
+        { return None; }
         let bytes = &self.data[self.offset..self.offset + length];
         self.offset += length;
         Some(String::from_utf8_lossy(bytes).into_owned())
     }
 
     pub fn remaining(&self) -> usize
-    {
-        self.data.len() - self.offset
-    }
+    { self.data.len() - self.offset }
 }
 
 #[cfg(test)]

@@ -8,9 +8,7 @@ use raylib::ffi;
 use sigma_ecs::{Entity, InputQuery, InputValue, Registry};
 
 fn gamepad_code(gamepad: i32, low: i32) -> i32
-{
-    ((gamepad & 0xFFFF) << 16) | (low & 0xFFFF)
-}
+{ ((gamepad & 0xFFFF) << 16) | (low & 0xFFFF) }
 
 pub fn query_button(
     registry: &Registry,
@@ -71,9 +69,7 @@ fn vec2(v: ffi::Vector2) -> InputValue
 }
 
 fn to_vec2(v: InputValue) -> ffi::Vector2
-{
-    ffi::Vector2 { x: v.x, y: v.y }
-}
+{ ffi::Vector2 { x: v.x, y: v.y } }
 
 // ---- Keyboard ----
 
@@ -228,7 +224,7 @@ pub fn is_cursor_on_screen(r: &Registry, e: Entity) -> bool
 pub fn is_gamepad_button_pressed(r: &Registry, e: Entity, gamepad: i32, button: i32) -> bool
 {
     let local = unsafe { ffi::IsGamepadButtonPressed(gamepad, button) };
-    let code = gamepad_code(gamepad, button);
+    let code  = gamepad_code(gamepad, button);
     query_button(
         r,
         e,
@@ -243,7 +239,7 @@ pub fn is_gamepad_button_pressed(r: &Registry, e: Entity, gamepad: i32, button: 
 pub fn is_gamepad_button_down(r: &Registry, e: Entity, gamepad: i32, button: i32) -> bool
 {
     let local = unsafe { ffi::IsGamepadButtonDown(gamepad, button) };
-    let code = gamepad_code(gamepad, button);
+    let code  = gamepad_code(gamepad, button);
     query_button(
         r,
         e,
@@ -258,7 +254,7 @@ pub fn is_gamepad_button_down(r: &Registry, e: Entity, gamepad: i32, button: i32
 pub fn is_gamepad_button_released(r: &Registry, e: Entity, gamepad: i32, button: i32) -> bool
 {
     let local = unsafe { ffi::IsGamepadButtonReleased(gamepad, button) };
-    let code = gamepad_code(gamepad, button);
+    let code  = gamepad_code(gamepad, button);
     query_button(
         r,
         e,
@@ -273,7 +269,7 @@ pub fn is_gamepad_button_released(r: &Registry, e: Entity, gamepad: i32, button:
 pub fn is_gamepad_button_up(r: &Registry, e: Entity, gamepad: i32, button: i32) -> bool
 {
     let local = unsafe { ffi::IsGamepadButtonUp(gamepad, button) };
-    let code = gamepad_code(gamepad, button);
+    let code  = gamepad_code(gamepad, button);
     query_button(
         r,
         e,
@@ -288,7 +284,7 @@ pub fn is_gamepad_button_up(r: &Registry, e: Entity, gamepad: i32, button: i32) 
 pub fn is_gamepad_available(r: &Registry, e: Entity, gamepad: i32) -> bool
 {
     let local = unsafe { ffi::IsGamepadAvailable(gamepad) };
-    let code = gamepad_code(gamepad, 0xFFFF);
+    let code  = gamepad_code(gamepad, 0xFFFF);
     query_button(
         r,
         e,
@@ -317,7 +313,7 @@ pub fn get_gamepad_button_pressed(r: &Registry, e: Entity) -> i32
 pub fn get_gamepad_axis_count(r: &Registry, e: Entity, gamepad: i32) -> i32
 {
     let local = unsafe { ffi::GetGamepadAxisCount(gamepad) };
-    let code = gamepad_code(gamepad, 0xFFFF);
+    let code  = gamepad_code(gamepad, 0xFFFF);
     query_value(
         r,
         e,
@@ -332,7 +328,7 @@ pub fn get_gamepad_axis_count(r: &Registry, e: Entity, gamepad: i32) -> i32
 pub fn get_gamepad_axis_movement(r: &Registry, e: Entity, gamepad: i32, axis: i32) -> f32
 {
     let local = unsafe { ffi::GetGamepadAxisMovement(gamepad, axis) };
-    let code = gamepad_code(gamepad, axis);
+    let code  = gamepad_code(gamepad, axis);
     query_value(
         r,
         e,
@@ -360,14 +356,10 @@ pub fn get_mouse_position(r: &Registry, e: Entity) -> ffi::Vector2
 }
 
 pub fn get_mouse_x(r: &Registry, e: Entity) -> i32
-{
-    get_mouse_position(r, e).x as i32
-}
+{ get_mouse_position(r, e).x as i32 }
 
 pub fn get_mouse_y(r: &Registry, e: Entity) -> i32
-{
-    get_mouse_position(r, e).y as i32
-}
+{ get_mouse_position(r, e).y as i32 }
 
 pub fn get_mouse_delta(r: &Registry, e: Entity) -> ffi::Vector2
 {
@@ -425,14 +417,10 @@ pub fn get_touch_position(r: &Registry, e: Entity, index: i32) -> ffi::Vector2
 }
 
 pub fn get_touch_x(r: &Registry, e: Entity) -> i32
-{
-    get_touch_position(r, e, 0).x as i32
-}
+{ get_touch_position(r, e, 0).x as i32 }
 
 pub fn get_touch_y(r: &Registry, e: Entity) -> i32
-{
-    get_touch_position(r, e, 0).y as i32
-}
+{ get_touch_position(r, e, 0).y as i32 }
 
 pub fn get_touch_point_count(r: &Registry, e: Entity) -> i32
 {
