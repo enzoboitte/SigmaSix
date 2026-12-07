@@ -39,6 +39,13 @@ use crate::ecs::systems::wall_shadow::WallShadowSystem;
 use crate::prefabs::{make_camera, make_enemy, make_player, make_wall};
 use crate::scene::camera::SceneCamera;
 
+/// World position of the map's top-left corner: centres the 2560×1792 map on the spawn (400, 300).
+const MAP_ORIGIN: ffi::Vector2 = ffi::Vector2
+{
+    x: 400.0 - 1280.0,
+    y: 300.0 - 896.0,
+};
+
 type SystemList = Vec<Rc<RefCell<dyn System>>>;
 
 struct Systems
@@ -81,9 +88,9 @@ fn draw_frame(
             a: 255,
         });
     }
-    
+
     camera.borrow_mut().begin();
-    map.draw();
+    map.draw_world(MAP_ORIGIN, 1.0);
     for sys in &s.shaders_bottom
     { sys.borrow_mut().draw(reg); }
     for sys in &s.systems
@@ -113,7 +120,7 @@ fn update_loop(
     camera: &Rc<RefCell<SceneCamera>>,
     cam: Entity,
     pause: &mut Screen,
-    map: &mut Screen, 
+    map: &mut Screen,
     cfg: &SigmaConfig,
     step: f32,
     acc: &mut f32,
@@ -176,7 +183,7 @@ fn main()
     let mut pause = Screen::new("assets/ui/pause_menu.yml");
     pause.set_value("volume", cfg.audio.volume as f32);
     pause.visible = false;
-    
+
     let mut map = Screen::new("assets/ui/combat_map.yml");
 
     // Callbacks can't borrow `pause`, so they raise flags handled after draw.
@@ -275,6 +282,7 @@ fn main()
     // Free GPU resources (shaders, UI textures) while the GL context is alive.
     drop(s);
     drop(pause);
+    drop(map);
     unsafe {
         ffi::CloseAudioDevice();
         ffi::CloseWindow();

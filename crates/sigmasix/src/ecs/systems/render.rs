@@ -1,7 +1,7 @@
 use raylib::ffi::{self, Rectangle, Texture2D, Vector2};
 use sigma_ecs::{Entity, Registry};
 
-use crate::components::{ShaderComponent, ShaderUniform, Sprite, Transform2D, WHITE};
+use crate::components::{Dead, ShaderComponent, ShaderUniform, Sprite, Transform2D, WHITE};
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
 use crate::render::shader_manager::ShaderManager;
@@ -28,7 +28,10 @@ impl System for RenderSystem
 
         for (e, _) in order
         {
-            let s     = *r.get_untracked::<Sprite>(e);
+            let mut s = *r.get_untracked::<Sprite>(e);
+            // Corpse: darkened so it no longer reads as a live enemy.
+            if r.has::<Dead>(e)
+            { s.color = unsafe { ffi::ColorBrightness(s.color, -0.55) }; }
             let mut t = *r.get_untracked::<Transform2D>(e);
             let pos   = render_position(r, e);
             t.x       = pos.x;

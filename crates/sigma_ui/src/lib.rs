@@ -884,6 +884,31 @@ impl Screen
                 };
             }
         }
+        self.draw_area(area, scale, offset);
+    }
+
+    /// Draws the screen as a world layer (call inside a camera): the `Screen: Size` area is
+    /// placed at `origin` with a fixed `scale`, whatever the window size.
+    pub fn draw_world(&mut self, origin: Vector2, scale: f32)
+    {
+        self.fired.clear();
+        if !self.visible
+        { return; }
+        let (sw, sh) = unsafe { (ffi::GetScreenWidth() as f32, ffi::GetScreenHeight() as f32) };
+        let r        = self.reference;
+        let has_size = r.x > 0.0 && r.y > 0.0;
+        let area     = Rectangle
+        {
+            x:      0.0,
+            y:      0.0,
+            width:  if has_size { r.x } else { sw },
+            height: if has_size { r.y } else { sh },
+        };
+        self.draw_area(area, scale, origin);
+    }
+
+    fn draw_area(&mut self, area: Rectangle, scale: f32, offset: Vector2)
+    {
         self.offset = offset;
 
         let dropdown_open = self
