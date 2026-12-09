@@ -1512,7 +1512,10 @@ mod tests
         let tanks = s.with_component("Health");
         assert_eq!(tanks.len(), 2);
         assert_eq!(tanks[0].prefab, "Tank");
-        assert_eq!(tanks[0].component("Health").unwrap().get("Max").as_int(), 300);
+        assert_eq!(
+            tanks[0].component("Health").unwrap().get("Max").as_int(),
+            300
+        );
         assert!(tanks[0].has_component("Solid"));
         assert!(!tanks[1].has_component("Solid"));
         assert_eq!(s.with_component("Missing").len(), 0);

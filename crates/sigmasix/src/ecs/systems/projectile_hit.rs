@@ -51,7 +51,7 @@ impl System for ProjectileHitSystem
         let mut projectiles_to_destroy: Vec<Entity> = Vec::new();
 
         for event in events
-        {            
+        {
             if !event.began
             { continue; }
 
@@ -117,11 +117,9 @@ impl System for ProjectileHitSystem
                 }
 
                 projectiles_to_destroy.push(projectile);
-            } else if r.has::<Wall>(target)
-            {
-                projectiles_to_destroy.push(projectile);
             }
-            
+            else if r.has::<Wall>(target)
+            { projectiles_to_destroy.push(projectile); }
         }
 
         for projectile in projectiles_to_destroy

@@ -23,8 +23,8 @@ struct TreeState
 
 pub struct PlayerUnderTree
 {
-    map:        Rc<RefCell<Screen>>,
-    trees:      Vec<TreeState>,
+    map:            Rc<RefCell<Screen>>,
+    trees:          Vec<TreeState>,
     /// Alpha change per second (fade in/out).
     pub fade_speed: f32,
 }
@@ -41,7 +41,13 @@ impl PlayerUnderTree
                 out.push(TreeState
                 {
                     path: path.clone(),
-                    tree: Tree { opacity: c.get("opacity").as_float_or(DEFAULT_OPACITY).clamp(0.0, 1.0) },
+                    tree: Tree
+                    {
+                        opacity: c
+                            .get("opacity")
+                            .as_float_or(DEFAULT_OPACITY)
+                            .clamp(0.0, 1.0),
+                    },
                     base_alpha,
                     alpha: base_alpha,
                 });
@@ -55,7 +61,12 @@ impl PlayerUnderTree
         }
         let mut trees = Vec::new();
         walk(&map.borrow().root, &mut Vec::new(), &mut trees);
-        Self { map, trees, fade_speed: 4.0 * 255.0 }
+        Self
+        {
+            map,
+            trees,
+            fade_speed: 4.0 * 255.0,
+        }
     }
 }
 
@@ -77,14 +88,16 @@ impl System for PlayerUnderTree
         for t in &mut self.trees
         {
             let Some(e) = element_mut(&mut map.root, &t.path)
-            else { continue };
+            else
+            { continue; };
             // `bounds` is in world coordinates (the map is drawn inside the camera).
-            let b     = e.bounds;
-            let under = pos.is_some_and(|(x, y)| {
-                x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height
-            });
-            let target = if under { t.base_alpha * t.tree.opacity } else { t.base_alpha };
-            t.alpha    = if t.alpha < target
+            let b      = e.bounds;
+            let under  = pos.is_some_and(|(x, y)| { x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height });
+            let target = if under
+            { t.base_alpha * t.tree.opacity }
+            else
+            { t.base_alpha };
+            t.alpha = if t.alpha < target
             { (t.alpha + step).min(target) }
             else
             { (t.alpha - step).max(target) };

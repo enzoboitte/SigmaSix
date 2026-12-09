@@ -15,16 +15,16 @@
 //! 7. map elements with `Z >= OVERLAY`
 
 /// Default `Z` of the map elements.
-pub const MAP_GROUND:   i32 = 0;
+pub const MAP_GROUND: i32 = 0;
 /// Blood trails of dead entities.
-pub const BLOOD:        i32 = 100;
+pub const BLOOD: i32 = 100;
 /// Dead entities, under the living ones.
-pub const CORPSE:       i32 = 200;
-pub const PROJECTILE:   i32 = 300;
+pub const CORPSE: i32     = 200;
+pub const PROJECTILE: i32 = 300;
 /// Players and enemies.
-pub const UNIT:         i32 = 400;
-pub const WALL:         i32 = 500;
+pub const UNIT: i32 = 400;
+pub const WALL: i32 = 500;
 /// Map elements drawn above every entity (tree canopies, roofs).
 pub const MAP_OVERHEAD: i32 = 600;
 /// Aim line, health bars.
-pub const OVERLAY:      i32 = 700;
+pub const OVERLAY: i32 = 700;
