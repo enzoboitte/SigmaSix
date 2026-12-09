@@ -456,10 +456,12 @@ Elements:
     Z: 600
   - Type: Image
     Id: Tree22
-    Position: [1292, 1003]
-    Size: [104, 106]
+    Position: [1120, 940]
+    Size: [170, 173]
     Image: ../tds-modern-tilesets-environment/PNG/Trees Bushes/TDS04_0021_Tree2.png
     Z: 600
+    Components:
+      Tree: {}
   - Type: Image
     Id: Tree52
     Position: [842, 1078]

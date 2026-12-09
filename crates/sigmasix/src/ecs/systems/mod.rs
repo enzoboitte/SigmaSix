@@ -14,3 +14,4 @@ pub mod projectile;
 pub mod projectile_hit;
 pub mod render;
 pub mod wall_shadow;
+pub mod player_under_tree;

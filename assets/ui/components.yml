@@ -2,4 +2,6 @@
 # Types : Int Float Bool String Vec2 Color Enum (Values) Image Ref (Id d'un élément).
 Components:
   Tree:
-    Fields: {}
+    Description: Arbre de la carte, transparent pour le joueur local quand il passe dessous.
+    Fields:
+      opacity: {Type: Float, Default: 0.5}

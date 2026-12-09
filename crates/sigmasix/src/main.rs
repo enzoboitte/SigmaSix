@@ -37,6 +37,7 @@ use crate::ecs::systems::interpolation::InterpolationSystem;
 use crate::ecs::systems::physics::PhysicsSystem;
 use crate::ecs::systems::player::player_control::PlayerControlSystem;
 use crate::ecs::systems::player::player_ui::PlayerUISystem;
+use crate::ecs::systems::player_under_tree::PlayerUnderTree;
 use crate::ecs::systems::projectile::ProjectileSystem;
 use crate::ecs::systems::projectile_hit::ProjectileHitSystem;
 use crate::ecs::systems::render::RenderSystem;
@@ -90,7 +91,7 @@ fn draw_frame(
     camera: &Rc<RefCell<SceneCamera>>,
     s: &Systems,
     pause: &mut Screen,
-    map: &mut Screen,
+    map: &RefCell<Screen>,
     cfg: &SigmaConfig,
 )
 {
@@ -105,6 +106,7 @@ fn draw_frame(
         });
     }
 
+    let mut map = map.borrow_mut();
     camera.borrow_mut().begin();
     // Order described in `render::layers` (no depth test: later = on top).
     map.draw_world_layers(MAP_ORIGIN, 1.0, ..layers::BLOOD);
@@ -143,7 +145,7 @@ fn update_loop<B: NetBackend>(
     camera: &Rc<RefCell<SceneCamera>>,
     cam: Entity,
     pause: &mut Screen,
-    map: &mut Screen,
+    map: &RefCell<Screen>,
     cfg: &SigmaConfig,
     step: f32,
     acc: &mut f32,
@@ -257,7 +259,7 @@ fn run<B: NetBackend>(backend: B)
     pause.set_value("volume", cfg.audio.volume as f32);
     pause.visible = false;
 
-    let mut map = Screen::new("assets/ui/combat_map.yml");
+    let map = Rc::new(RefCell::new(Screen::new("assets/ui/combat_map.yml")));
 
     // Callbacks can't borrow `pause`, so they raise flags handled after draw.
     let quit   = Rc::new(Cell::new(false));
@@ -352,6 +354,10 @@ fn run<B: NetBackend>(backend: B)
             Rc::new(RefCell::new(PlayerUISystem::default())),
         ),
         (Presentation, Rc::new(RefCell::new(EnemySystem::default()))),
+        (
+            Presentation,
+            Rc::new(RefCell::new(PlayerUnderTree::new(map.clone()))),
+        ),
     ];
 
     let s = Systems
@@ -391,7 +397,7 @@ fn run<B: NetBackend>(backend: B)
             &camera,
             cam,
             &mut pause,
-            &mut map,
+            &map,
             cfg,
             step,
             &mut acc,

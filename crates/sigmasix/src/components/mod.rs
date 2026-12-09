@@ -256,7 +256,10 @@ impl Default for ShaderBloodTrail
 pub struct Wall;
 
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Tree;
+pub struct Tree
+{
+    pub opacity: f32,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Enemy
@@ -326,7 +329,7 @@ net_struct!(Player {
 });
 net_struct!(Enemy { health });
 net_struct!(Wall {});
-net_struct!(Tree {});
+net_struct!(Tree { opacity });
 net_struct!(FogOfWar {
     visibility_radius,
     feather,
