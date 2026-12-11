@@ -1,0 +1,20 @@
+{
+  "name": "blueprint",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Outil web de gestion de rounds : génération et chargement de fichiers YML",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  }
+}

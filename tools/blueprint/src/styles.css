@@ -1,0 +1,562 @@
+/* ==========================================================================
+   SigmaSix Round Blueprint — feuille de style
+   Sobre et structurée : colonnes, palette neutre, cartes, boutons, badges.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Variables & fondations
+   -------------------------------------------------------------------------- */
+:root {
+  /* Palette neutre */
+  --color-bg: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-surface-alt: #eef0f3;
+  --color-border: #d9dce1;
+  --color-border-strong: #b9bec7;
+
+  --color-text: #1f2430;
+  --color-text-muted: #5c6470;
+  --color-text-faint: #8a919c;
+
+  /* Accent unique, discret */
+  --color-accent: #3d5a80;
+  --color-accent-hover: #2f4a6d;
+  --color-accent-soft: #e3eaf3;
+
+  /* Badges d'état */
+  --color-menu: #5c6470;
+  --color-playing: #2e7d5b;
+  --color-round-end: #b07d2a;
+  --color-results: #3d5a80;
+  --color-error: #a33d3d;
+  --color-ok: #2e7d5b;
+
+  /* Typographie */
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Dimensions */
+  --radius: 8px;
+  --radius-sm: 5px;
+  --gap: 16px;
+  --shadow: 0 1px 2px rgba(31, 36, 48, 0.06), 0 2px 8px rgba(31, 36, 48, 0.05);
+}
+
+/* --------------------------------------------------------------------------
+   2. Base
+   -------------------------------------------------------------------------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+h1 { font-size: 1.35rem; }
+h2 { font-size: 1.05rem; }
+h3 { font-size: 0.95rem; }
+
+p {
+  margin: 0 0 8px;
+}
+
+a {
+  color: var(--color-accent);
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+/* --------------------------------------------------------------------------
+   3. Structure générale (layout en colonnes)
+   -------------------------------------------------------------------------- */
+.app {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+
+.app-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding-bottom: 16px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.app-header .app-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.app-header .app-subtitle {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+/* Grille principale : colonne principale + colonne latérale */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+.layout-main,
+.layout-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+/* Deux colonnes de contenu dans la zone principale */
+.layout-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .layout,
+  .layout-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. Cartes
+   -------------------------------------------------------------------------- */
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px 20px;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-surface-alt);
+}
+
+.card-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-surface-alt);
+}
+
+/* --------------------------------------------------------------------------
+   5. Boutons
+   -------------------------------------------------------------------------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--color-surface-alt);
+  border-color: var(--color-text-faint);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Variante principale */
+.btn-primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+
+/* Variante discrète */
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-text-muted);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+}
+
+/* Variante dangereuse (suppression, reset) */
+.btn-danger {
+  color: var(--color-error);
+  border-color: var(--color-error);
+  background: transparent;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: rgba(163, 61, 61, 0.08);
+}
+
+/* Taille compacte */
+.btn-sm {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
+/* Groupe de boutons alignés */
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* --------------------------------------------------------------------------
+   6. Badges d'état
+   -------------------------------------------------------------------------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+/* Badges par état de partie */
+.badge-menu      { color: var(--color-menu);      border-color: var(--color-menu); }
+.badge-playing   { color: var(--color-playing);   border-color: var(--color-playing); }
+.badge-round-end { color: var(--color-round-end); border-color: var(--color-round-end); }
+.badge-results   { color: var(--color-results);   border-color: var(--color-results); }
+
+/* Badges génériques */
+.badge-ok      { color: var(--color-ok);      border-color: var(--color-ok); }
+.badge-error   { color: var(--color-error);   border-color: var(--color-error); }
+.badge-neutral { color: var(--color-text-muted); border-color: var(--color-border-strong); }
+
+/* --------------------------------------------------------------------------
+   7. Formulaires
+   -------------------------------------------------------------------------- */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.field-hint {
+  font-size: 0.75rem;
+  color: var(--color-text-faint);
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.textarea {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  resize: vertical;
+  min-height: 120px;
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  border-color: var(--color-accent);
+}
+
+.input:disabled,
+.textarea:disabled {
+  background: var(--color-surface-alt);
+  color: var(--color-text-faint);
+  cursor: not-allowed;
+}
+
+/* Ligne de formulaire : libellé + champ sur la même ligne */
+.field-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.field-inline .field-label {
+  flex: none;
+  min-width: 110px;
+}
+
+/* --------------------------------------------------------------------------
+   8. Listes (joueurs, survivants, historique)
+   -------------------------------------------------------------------------- */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.list-item.is-out {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.list-item.is-winner {
+  border-color: var(--color-ok);
+  background: rgba(46, 125, 91, 0.06);
+}
+
+.list-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.list-item-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   9. Éditeur YAML / zone de code
+   -------------------------------------------------------------------------- */
+.yaml-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.yaml-editor .textarea {
+  min-height: 260px;
+  tab-size: 2;
+}
+
+.yaml-preview {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-alt);
+  overflow-x: auto;
+  white-space: pre;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+/* --------------------------------------------------------------------------
+   10. Messages (erreurs, succès, vide)
+   -------------------------------------------------------------------------- */
+.message {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  font-size: 0.85rem;
+}
+
+.message-error {
+  border-color: var(--color-error);
+  background: rgba(163, 61, 61, 0.07);
+  color: var(--color-error);
+}
+
+.message-ok {
+  border-color: var(--color-ok);
+  background: rgba(46, 125, 91, 0.07);
+  color: var(--color-ok);
+}
+
+.message-empty {
+  color: var(--color-text-faint);
+  font-style: italic;
+  text-align: center;
+  padding: 20px 12px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+/* --------------------------------------------------------------------------
+   11. Barre d'étape (fil d'état de la partie)
+   -------------------------------------------------------------------------- */
+.state-steps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.state-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-faint);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.state-step.is-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.state-step-separator {
+  color: var(--color-text-faint);
+  font-size: 0.8rem;
+}
+
+/* --------------------------------------------------------------------------
+   12. Divers
+   -------------------------------------------------------------------------- */
+.muted {
+  color: var(--color-text-muted);
+}
+
+.faint {
+  color: var(--color-text-faint);
+  font-size: 0.8rem;
+}
+
+.divider {
+  border: none;
+  border-top: 1px solid var(--color-surface-alt);
+  margin: 4px 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
