@@ -7,7 +7,7 @@ use std::rc::Rc;
 use raylib::ffi::{self, Color, KeyboardKey};
 use sigma_ecs::{Entity, Registry};
 
-use crate::components::{LocalPlayer, Player, Projectile, Rigidbody, Transform2D};
+use crate::components::{Ammo, LocalPlayer, Player, Projectile, Rigidbody, Transform2D, Weapon};
 use crate::core::input;
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
@@ -25,6 +25,36 @@ const YELLOW: Color = Color
 
 fn key(k: KeyboardKey) -> i32
 { k as i32 }
+
+/// Advances the weapon by one physics step and returns true when a shot must be fired.
+/// A press starts a burst of `burst_size` shots, `1 / fire_rate` apart, that keeps going
+/// even if the trigger is released; the next burst can start `burst_delay` after it ends.
+fn tick_weapon(w: &mut Weapon, dt: f32, fire: bool, ammo: i32) -> bool
+{
+    w.cooldown = (w.cooldown - dt).max(0.0);
+    if ammo <= 0
+    {
+        w.burst_left = 0;
+        return false;
+    }
+    if w.burst_left == 0 && fire && w.cooldown <= 0.0
+    { w.burst_left = w.burst_size.max(1); }
+    if w.burst_left == 0 || w.cooldown > 0.0
+    { return false; }
+
+    w.burst_left -= 1;
+    w.cooldown = if w.burst_left > 0
+    {
+        // fire_rate <= 0 means no delay between the shots of a burst.
+        if w.fire_rate > 0.0
+        { 1.0 / w.fire_rate }
+        else
+        { 0.0 }
+    }
+    else
+    { w.burst_delay };
+    true
+}
 
 /// Player movement (arrows / WASD) -> Rigidbody velocity, mouse aiming and firing.
 #[derive(Default)]
@@ -45,12 +75,12 @@ impl PlayerControlSystem
 
 impl System for PlayerControlSystem
 {
-    // One-shot presses are read every frame, then consumed at the next physics step.
+    // Fire input is read every frame, then consumed at the next physics step.
     fn update(&mut self, r: &mut Registry, _dt: f32)
     {
         for e in r.entities_with::<Player>()
         {
-            if input::is_key_pressed(r, e, key(KeyboardKey::KEY_SPACE))
+            if input::is_key_down(r, e, key(KeyboardKey::KEY_SPACE))
             { self.fire_requested.insert(e); }
             let delta = if input::is_key_pressed(r, e, key(KeyboardKey::KEY_H))
             { 10 }
@@ -63,7 +93,7 @@ impl System for PlayerControlSystem
         }
     }
 
-    fn fixed_update(&mut self, r: &mut Registry, _dt: f32)
+    fn fixed_update(&mut self, r: &mut Registry, dt: f32)
     {
         for e in r.entities_with::<Player>()
         {
@@ -87,8 +117,20 @@ impl System for PlayerControlSystem
             let tr    = r.get::<Transform2D>(e);
             tr.angle  = (mouse.y - tr.y).atan2(mouse.x - tr.x).to_degrees();
 
-            if fire
+            // Unarmed entities still move and aim, they just cannot fire.
+            if !r.has::<Weapon>(e) || !r.has::<Ammo>(e)
+            { continue; }
+
+            let ammo = r.get::<Ammo>(e).current;
+            let (shoot, weapon) = {
+                let w = r.get::<Weapon>(e);
+                (tick_weapon(w, dt, fire, ammo), *w)
+            };
+
+            if shoot
             {
+                const PROJECTILE_SPEED: f32 = 400.0;
+
                 let src = *r.get::<Transform2D>(e);
                 let p   = make_projectile(r, src.x, src.y, 8.0, 8.0, YELLOW);
                 r.add(
@@ -105,14 +147,17 @@ impl System for PlayerControlSystem
                     p,
                     Projectile
                     {
-                        speed: 400.0,
-                        life:  2.0,
-                        owner: e,
+                        speed:  PROJECTILE_SPEED,
+                        life:   weapon.range / PROJECTILE_SPEED,
+                        owner:  e,
+                        damage: weapon.damage,
                     },
                 );
 
                 if let Some(cam) = &self.camera
                 { cam.borrow_mut().add_shake(0.5); }
+
+                r.get::<Ammo>(e).current -= 1;
             }
         }
     }
@@ -136,5 +181,49 @@ impl System for PlayerControlSystem
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+
+    #[test]
+    fn burst_fires_burst_size_shots_then_waits_burst_delay()
+    {
+        let mut w = Weapon
+        {
+            fire_rate: 10.0,
+            burst_size: 3,
+            burst_delay: 1.0,
+            ..Weapon::default()
+        };
+        // dt = 0.1: shots 0.1 s apart inside a burst, then 1 s of pause.
+        let fired: Vec<usize> = (0..14).filter(|_| tick_weapon(&mut w, 0.1, true, 100)).collect();
+        assert_eq!(fired, vec![0, 1, 2, 12, 13]);
+    }
+
+    #[test]
+    fn burst_finishes_after_trigger_release()
+    {
+        let mut w = Weapon
+        {
+            fire_rate: 10.0,
+            burst_size: 3,
+            ..Weapon::default()
+        };
+        assert!(tick_weapon(&mut w, 0.1, true, 100));
+        assert!(tick_weapon(&mut w, 0.1, false, 100));
+        assert!(tick_weapon(&mut w, 0.1, false, 100));
+        assert!(!tick_weapon(&mut w, 0.1, false, 100));
+    }
+
+    #[test]
+    fn no_shot_without_ammo()
+    {
+        let mut w = Weapon::default();
+        assert!(!tick_weapon(&mut w, 0.1, true, 0));
+        assert_eq!(w.burst_left, 0);
     }
 }

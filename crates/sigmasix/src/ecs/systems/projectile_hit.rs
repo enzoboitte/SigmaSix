@@ -66,7 +66,10 @@ impl System for ProjectileHitSystem
             { continue; }
             if projectile == NULL_ENTITY
             { continue; }
-            let owner = r.get::<Projectile>(projectile).owner;
+            let (owner, damage) = {
+                let p = r.get::<Projectile>(projectile);
+                (p.owner, p.damage)
+            };
             if owner == target
             { continue; }
 
@@ -74,7 +77,7 @@ impl System for ProjectileHitSystem
             {
                 let health = {
                     let enemy    = r.get::<Enemy>(target);
-                    enemy.health = (enemy.health - 10).max(0);
+                    enemy.health = (enemy.health - damage).max(0);
                     enemy.health
                 };
                 let uuid = r.get::<Tag>(target).uuid.clone();

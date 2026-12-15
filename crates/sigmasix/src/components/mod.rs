@@ -164,7 +164,8 @@ pub struct Projectile
 {
     pub speed: f32,
     pub life:  f32,
-    pub owner: Entity,
+    pub owner:  Entity,
+    pub damage: i32,
 }
 
 impl Default for Projectile
@@ -173,11 +174,54 @@ impl Default for Projectile
     {
         Self
         {
-            speed: 400.0,
-            life:  2.0,
-            owner: NULL_ENTITY,
+            speed:  400.0,
+            life:   2.0,
+            owner:  NULL_ENTITY,
+            damage: 0,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Weapon
+{
+    pub damage:    i32,
+    /// Distance travelled by a projectile before it disappears, in world units.
+    pub range:     f32,
+    /// Shots per second inside a burst.
+    pub fire_rate:   f32,
+    /// Seconds left before the next shot.
+    pub cooldown:    f32,
+    /// Seconds between the end of a burst and the next one.
+    pub burst_delay: f32,
+    /// Number of shots in a burst (1 = automatic weapon).
+    pub burst_size:  i32,
+    /// Shots remaining in the current burst.
+    pub burst_left:  i32,
+}
+
+impl Default for Weapon
+{
+    fn default() -> Self
+    {
+        Self
+        {
+            damage:      10,
+            range:       800.0,
+            fire_rate:   5.0,
+            cooldown:    0.0,
+            burst_delay: 0.2,
+            burst_size:  1,
+            burst_left:  0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ammo
+{
+    pub current: i32,
+    pub max:     i32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -349,7 +393,13 @@ net_struct!(Dead {
     owner,
     is_launch
 });
-net_struct!(Projectile { speed, life, owner });
+net_struct!(Projectile {
+    speed,
+    life,
+    owner,
+    damage
+});
+net_struct!(Ammo { current, max });
 
 impl Net for ShaderUniform
 {

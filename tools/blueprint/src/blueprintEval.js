@@ -1,33 +1,35 @@
 /**
  * Moteur d'évaluation du graphe de mini-jeux (façon « Blue Prince »).
  *
- * Le graphe est parcouru à partir du nœud `start` : à chaque nœud de type
- * `condition`, la condition est évaluée contre l'état de partie et l'on suit
- * l'arête libellée `true` (condition vérifiée) ou `false` (sinon). Les nœuds
- * `action` sont traversés sans condition, les nœuds `end` terminent le
- * parcours.
+ * Le graphe est parcouru à partir du nœud `start` en simulant la partie :
+ * - un nœud `condition` évalue sa condition contre l'état simulé courant et
+ *   suit l'arête `true` ou `false` ;
+ * - un nœud `action` applique sa liste d'actions (`actions: [{type, amount,
+ *   target, item, state, message}]`) à une copie de l'état, puis suit son
+ *   arête sortante ;
+ * - un nœud `end` termine le parcours.
  *
- * Exemple d'état de partie :
- *   { kills: 3, deaths: 1, days: 2, playersAlive: 5 }
+ * Une boucle est autorisée tant que l'état change (bornée par `MAX_STEPS`) ;
+ * revenir sur un nœud avec un état identique est une boucle infinie.
  *
  * Ce module fournit :
- * - `evaluateCondition(node, gameState)` : évalue la condition d'un nœud
- *   (`true`/`false`), avec les bornes `min`/`max` optionnelles ;
- * - `evaluateBlueprint(blueprint, gameState)` : suit les arêtes depuis le
- *   nœud `start`, détecte les boucles et les nœuds inatteignables, et renvoie
- *   `{ path, currentNode, errors }`.
+ * - `createInitialState(gameState)` : état de départ complété ;
+ * - `applyAction(state, action)` : applique une action, renvoie le texte du journal ;
+ * - `evaluateCondition(node, gameState)` ;
+ * - `evaluateBlueprint(blueprint, gameState)` -> `{ path, currentNode,
+ *   errors, finalState, log }`.
  */
 
 import { NODE_TYPES, EDGE_LABELS } from './blueprintSchema.js';
 
 /** Nombre maximum de pas de parcours avant arrêt de sécurité. */
-export const MAX_STEPS = 10000;
+export const MAX_STEPS = 1000;
 
 /**
  * Évalue la condition d'un nœud contre l'état de partie.
  *
  * - nœud `condition` : compare la métrique (`kills`, `deaths`, `days`,
- *   `playersAlive`) aux bornes `min`/`max` (optionnelles) ;
+ *   `playersAlive`, `score`, `roundTime`) aux bornes `min`/`max` (optionnelles) ;
  * - tout autre type de nœud : la condition est considérée vérifiée (`true`).
  *
  * Une métrique absente de l'état de partie vaut `0`.
@@ -54,42 +56,146 @@ export function evaluateCondition(node, gameState = {}) {
   return true;
 }
 
+/** État de partie par défaut au début de la simulation. */
+export const DEFAULT_STATE = Object.freeze({
+  days: 1,
+  kills: 0,
+  deaths: 0,
+  playersAlive: 8,
+  score: 0,
+  roundTime: 0,
+  gameState: 'PLAYING',
+  winner: null,
+});
+
+const NUMERIC_FIELDS = ['days', 'kills', 'deaths', 'playersAlive', 'score', 'roundTime'];
+
 /**
- * Suit les arêtes du graphe depuis le nœud `start` en fonction de l'état de
- * partie, et renvoie le parcours complet.
+ * Construit l'état initial : valeurs par défaut écrasées par les champs
+ * valides de `gameState`. Renvoie toujours un nouvel objet.
+ */
+export function createInitialState(gameState = {}) {
+  const src = gameState && typeof gameState === 'object' ? gameState : {};
+  const state = { ...DEFAULT_STATE, items: {}, messages: [] };
+  for (const key of NUMERIC_FIELDS) {
+    if (typeof src[key] === 'number' && Number.isFinite(src[key])) state[key] = src[key];
+  }
+  if (typeof src.gameState === 'string' && src.gameState !== '') state.gameState = src.gameState;
+  if (typeof src.winner === 'string') state.winner = src.winner;
+  if (src.items && typeof src.items === 'object' && !Array.isArray(src.items)) {
+    for (const [k, v] of Object.entries(src.items)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) state.items[k] = v;
+    }
+  }
+  if (Array.isArray(src.messages)) state.messages = src.messages.map(String);
+  return state;
+}
+
+function cloneState(state) {
+  return { ...state, items: { ...state.items }, messages: [...state.messages] };
+}
+
+/** Actions d'un nœud (accepte l'ancien format `action: 'killPlayer'`). */
+function nodeActions(node) {
+  if (Array.isArray(node.actions)) return node.actions.filter((a) => a && typeof a === 'object');
+  if (typeof node.action === 'string' && node.action !== '') return [{ type: node.action }];
+  return [];
+}
+
+/**
+ * Applique une action à l'état (modifié en place) et renvoie la phrase du
+ * journal décrivant l'action.
+ */
+export function applyAction(state, action) {
+  const type = action?.type;
+  const n = Number.isInteger(action?.amount) && action.amount > 0 ? action.amount : 1;
+  const target = typeof action?.target === 'string' && action.target ? action.target : 'random';
+  const item = typeof action?.item === 'string' && action.item ? action.item : 'objet';
+  const floor = (v) => Math.max(0, v);
+
+  switch (type) {
+    case 'killPlayer':
+      state.kills += n;
+      state.deaths += n;
+      state.playersAlive = floor(state.playersAlive - n);
+      return `Tuer ${n} joueur(s) (${target})`;
+    case 'eliminatePlayer':
+      state.deaths += n;
+      state.playersAlive = floor(state.playersAlive - n);
+      return `Éliminer ${n} joueur(s) (${target})`;
+    case 'revivePlayer':
+      state.playersAlive += n;
+      state.deaths = floor(state.deaths - n);
+      return `Réanimer ${n} joueur(s) (${target})`;
+    case 'healPlayer':
+      return `Soigner de ${n} PV (${target})`;
+    case 'damagePlayer':
+      return `Infliger ${n} dégât(s) (${target})`;
+    case 'advanceDay':
+      state.days += n;
+      return `Avancer de ${n} jour(s) (jour ${state.days})`;
+    case 'giveItem':
+      state.items[item] = (state.items[item] || 0) + n;
+      return `Donner ${n} × ${item} (${target})`;
+    case 'removeItem': {
+      const left = floor((state.items[item] || 0) - n);
+      if (left > 0) state.items[item] = left;
+      else delete state.items[item];
+      return `Retirer ${n} × ${item} (${target})`;
+    }
+    case 'addScore':
+      state.score += n;
+      return `Ajouter ${n} point(s) (${target}, score ${state.score})`;
+    case 'setGameState': {
+      const st = typeof action.state === 'string' && action.state ? action.state : state.gameState;
+      state.gameState = st;
+      return `Passer l'état de partie à ${st}`;
+    }
+    case 'declareWinner':
+      state.winner = target;
+      return `Déclarer le vainqueur : ${target}`;
+    case 'wait':
+      state.roundTime += n;
+      return `Attendre ${n} s (temps ${state.roundTime} s)`;
+    case 'broadcastMessage': {
+      const msg = typeof action.message === 'string' ? action.message : '';
+      state.messages.push(msg);
+      return `Message : « ${msg} »`;
+    }
+    default:
+      return `Action inconnue « ${String(type)} » ignorée`;
+  }
+}
+
+/**
+ * Simule la partie en suivant les arêtes du graphe depuis le nœud `start`.
  *
- * Règles :
- * - le parcours démarre au nœud `start` ;
- * - un nœud `condition` oriente le choix vers l'arête `true` ou `false` ;
- * - un nœud `action` (ou `start`) traverse ses arêtes non libellées ;
+ * - un nœud `condition` oriente vers l'arête `true` ou `false` selon l'état simulé ;
+ * - un nœud `action` applique ses actions à l'état puis suit son arête ;
  * - un nœud `end` termine le parcours ;
- * - une boucle (nœud déjà visité) arrête le parcours avec une erreur ;
- * - les nœuds jamais atteints depuis `start` sont signalés comme
- *   inatteignables.
+ * - revisiter un nœud avec un état identique = boucle infinie (erreur) ;
+ *   une boucle qui modifie l'état est autorisée, bornée par `MAX_STEPS` ;
+ * - les nœuds jamais atteints sont signalés inatteignables.
  *
- * @param {object} blueprint graphe normalisé ({ nodes, edges })
- * @param {object} [gameState] état de partie : { kills, deaths, days, playersAlive }
- * @returns {{path: object[], currentNode: object|null, errors: string[]}}
- *   `path` : liste des nœuds visités (dans l'ordre) ;
- *   `currentNode` : nœud où le parcours s'est arrêté (`null` si le graphe est vide) ;
- *   `errors` : erreurs rencontrées (boucle, nœud inatteignable, etc.).
+ * @param {object} blueprint graphe ({ nodes, edges })
+ * @param {object} [gameState] état initial (écrase `DEFAULT_STATE`)
+ * @returns {{path: object[], currentNode: object|null, errors: string[],
+ *   finalState: object, log: {nodeId: string, text: string}[]}}
  */
 export function evaluateBlueprint(blueprint, gameState = {}) {
   const errors = [];
+  const log = [];
   const err = (msg) => errors.push(msg);
+  let state = createInitialState(gameState);
 
   const nodes = Array.isArray(blueprint?.nodes) ? blueprint.nodes : [];
   const edges = Array.isArray(blueprint?.edges) ? blueprint.edges : [];
 
-  // Index des nœuds par identifiant.
   const byId = new Map();
   for (const node of nodes) {
-    if (node && typeof node.id === 'string' && node.id !== '') {
-      byId.set(node.id, node);
-    }
+    if (node && typeof node.id === 'string' && node.id !== '') byId.set(node.id, node);
   }
 
-  // Arêtes sortantes par nœud source.
   const outgoing = new Map();
   for (const edge of edges) {
     if (!edge || typeof edge.from !== 'string') continue;
@@ -97,57 +203,73 @@ export function evaluateBlueprint(blueprint, gameState = {}) {
     outgoing.get(edge.from).push(edge);
   }
 
-  // --- point d'entrée ---
   const startNode = nodes.find((n) => n && n.type === NODE_TYPES.START);
   if (!startNode) {
     err('Aucun nœud de type « start » : le parcours ne peut pas démarrer.');
-    return { path: [], currentNode: null, errors };
+    return { path: [], currentNode: null, errors, finalState: state, log };
   }
 
-  // --- parcours ---
   const path = [];
   const visited = new Set();
+  const seen = new Set();
   let current = startNode;
   let steps = 0;
 
   while (current) {
     if (steps >= MAX_STEPS) {
-      err(`Parcours interrompu : plus de ${MAX_STEPS} étapes (boucle probable).`);
+      err(`Parcours interrompu : plus de ${MAX_STEPS} étapes (boucle trop longue).`);
       break;
     }
     steps += 1;
 
-    if (visited.has(current.id)) {
-      err(`Boucle détectée : le nœud « ${current.id} » a déjà été visité.`);
+    const key = `${current.id}\u0000${JSON.stringify(state)}`;
+    if (seen.has(key)) {
+      err(
+        `Boucle infinie détectée : le nœud « ${current.id} » est revisité ` +
+          `avec un état identique.`,
+      );
+      log.push({ nodeId: current.id, text: `Boucle infinie sur « ${current.id} »` });
       break;
     }
+    seen.add(key);
     visited.add(current.id);
     path.push(current);
 
-    // Un nœud « end » termine le parcours.
-    if (current.type === NODE_TYPES.END) break;
-
-    // Choix de l'arête : condition vérifiée -> « true », sinon « false ».
-    const result = evaluateCondition(current, gameState);
-    const wanted = result ? EDGE_LABELS.TRUE : EDGE_LABELS.FALSE;
-
-    const candidates = outgoing.get(current.id) || [];
-    let nextEdge = null;
-    if (candidates.length > 0) {
-      // On privilégie l'arête correspondant au résultat de la condition.
-      nextEdge = candidates.find((e) => e.label === wanted) || null;
-      // À défaut d'arête libellée, on suit la première arête non libellée.
-      if (!nextEdge) nextEdge = candidates.find((e) => e.label == null) || null;
+    const label = current.label ? ` « ${current.label} »` : '';
+    if (current.type === NODE_TYPES.END) {
+      log.push({ nodeId: current.id, text: `Fin${label}` });
+      break;
     }
 
-    if (!nextEdge) {
-      // Nœud sans issue : fin du parcours (erreur si ce n'est pas un « end »).
-      if (current.type !== NODE_TYPES.END) {
-        err(
-          `Le nœud « ${current.id} » n'a aucune arête sortante ` +
-            `(parcours interrompu avant la fin).`,
-        );
+    let result = true;
+    if (current.type === NODE_TYPES.START) {
+      log.push({ nodeId: current.id, text: `Début${label}` });
+    } else if (current.type === NODE_TYPES.CONDITION) {
+      result = evaluateCondition(current, state);
+      const metric = current.condition?.metric ?? '?';
+      const value = state[metric];
+      log.push({
+        nodeId: current.id,
+        text: `Condition${label} : ${metric} = ${value ?? 0} -> ${result ? 'vrai' : 'faux'}`,
+      });
+    } else if (current.type === NODE_TYPES.ACTION) {
+      const next = cloneState(state);
+      for (const action of nodeActions(current)) {
+        log.push({ nodeId: current.id, text: applyAction(next, action) });
       }
+      state = next;
+    }
+
+    const wanted = result ? EDGE_LABELS.TRUE : EDGE_LABELS.FALSE;
+    const candidates = outgoing.get(current.id) || [];
+    let nextEdge = candidates.find((e) => e.label === wanted) || null;
+    if (!nextEdge) nextEdge = candidates.find((e) => e.label == null) || null;
+
+    if (!nextEdge) {
+      err(
+        `Le nœud « ${current.id} » n'a aucune arête sortante ` +
+          `(parcours interrompu avant la fin).`,
+      );
       break;
     }
 
@@ -159,7 +281,6 @@ export function evaluateBlueprint(blueprint, gameState = {}) {
     current = nextNode;
   }
 
-  // --- nœuds inatteignables ---
   const unreachable = nodes.filter(
     (n) => n && typeof n.id === 'string' && n.id !== '' && !visited.has(n.id),
   );
@@ -168,11 +289,14 @@ export function evaluateBlueprint(blueprint, gameState = {}) {
     err(`Nœud(s) inatteignable(s) depuis « start » : ${ids}.`);
   }
 
-  return { path, currentNode: current ?? null, errors };
+  return { path, currentNode: current ?? null, errors, finalState: state, log };
 }
 
 export default {
   MAX_STEPS,
+  DEFAULT_STATE,
+  createInitialState,
+  applyAction,
   evaluateCondition,
   evaluateBlueprint,
 };

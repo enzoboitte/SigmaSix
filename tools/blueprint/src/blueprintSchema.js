@@ -12,13 +12,18 @@
  *       type: condition
  *       label: "Assez de joueurs éliminés ?"
  *       condition:
- *         metric: kills        # kills | deaths | days | playersAlive
+ *         metric: kills        # kills | deaths | days | playersAlive | score | roundTime
  *         min: 3               # minimum (optionnel)
  *         max: 10              # maximum (optionnel)
  *     - id: act
  *       type: action
  *       label: "Tuer un joueur"
- *       action: killPlayer
+ *       actions:               # liste d'actions exécutées dans l'ordre
+ *         - type: killPlayer
+ *           amount: 1
+ *           target: random
+ *         - type: broadcastMessage
+ *           message: "Un joueur est tombé !"
  *     - id: end
  *       type: end
  *       label: "Fin"
@@ -79,16 +84,65 @@ export const CONDITION_METRICS = Object.freeze([
   'deaths',
   'days',
   'playersAlive',
+  'score',
+  'roundTime',
 ]);
 
 /** Actions connues pour un nœud de type `action`. */
 export const ACTION_TYPES = Object.freeze([
   'killPlayer',
   'eliminatePlayer',
-  'advanceDay',
+  'revivePlayer',
   'healPlayer',
+  'damagePlayer',
+  'advanceDay',
   'giveItem',
+  'removeItem',
+  'addScore',
+  'setGameState',
+  'declareWinner',
+  'wait',
+  'broadcastMessage',
 ]);
+
+/** Cibles possibles d'une action. */
+export const TARGETS = Object.freeze(['random', 'all', 'alive', 'dead', 'lastKiller', 'leader']);
+
+/** États de partie acceptés par `setGameState`. */
+export const GAME_STATES = Object.freeze(['MENU', 'PLAYING', 'ROUND_END', 'RESULTS']);
+
+/**
+ * Paramètres utilisés par chaque type d'action :
+ * - `amount`  : entier >= 1 (secondes pour `wait`), défaut 1 ;
+ * - `target`  : l'une des `TARGETS`, défaut `random` ;
+ * - `item`    : nom d'objet (chaîne non vide) ;
+ * - `state`   : l'un des `GAME_STATES` ;
+ * - `message` : texte libre.
+ */
+export const ACTION_PARAMS = Object.freeze({
+  killPlayer: Object.freeze(['amount', 'target']),
+  eliminatePlayer: Object.freeze(['amount', 'target']),
+  revivePlayer: Object.freeze(['amount', 'target']),
+  healPlayer: Object.freeze(['amount', 'target']),
+  damagePlayer: Object.freeze(['amount', 'target']),
+  advanceDay: Object.freeze(['amount']),
+  giveItem: Object.freeze(['item', 'amount', 'target']),
+  removeItem: Object.freeze(['item', 'amount', 'target']),
+  addScore: Object.freeze(['amount', 'target']),
+  setGameState: Object.freeze(['state']),
+  declareWinner: Object.freeze(['target']),
+  wait: Object.freeze(['amount']),
+  broadcastMessage: Object.freeze(['message']),
+});
+
+/** Valeurs par défaut des paramètres d'action. */
+const PARAM_DEFAULTS = Object.freeze({
+  amount: 1,
+  target: 'random',
+  item: 'objet',
+  state: 'PLAYING',
+  message: '',
+});
 
 /** Bornes du graphe et de ses éléments (utilisées par la normalisation). */
 export const LIMITS = Object.freeze({
@@ -98,7 +152,33 @@ export const LIMITS = Object.freeze({
   kills: { min: 0, max: 64 },
   deaths: { min: 0, max: 64 },
   players: { min: 2, max: 64 },
+  actions: { min: 1, max: 20 },
+  amount: { min: 1, max: 9999 },
+  conditionValue: { min: 0, max: 9999 },
 });
+
+/**
+ * Bornes des valeurs `min`/`max` d'une condition selon la métrique :
+ * plage historique (0..64) pour les métriques de joueurs, plage générique
+ * (0..9999) pour `score` et `roundTime`.
+ */
+export function conditionBounds(metric) {
+  return metric === 'score' || metric === 'roundTime' ? LIMITS.conditionValue : LIMITS.kills;
+}
+
+/**
+ * Crée une action fraîche du type donné, avec les valeurs par défaut de ses
+ * paramètres (type inconnu -> `killPlayer`).
+ *
+ * @param {string} type type d'action
+ * @returns {{type: string}} action
+ */
+export function createAction(type = ACTION_TYPES[0]) {
+  const t = ACTION_TYPES.includes(type) ? type : ACTION_TYPES[0];
+  const action = { type: t };
+  for (const param of ACTION_PARAMS[t]) action[param] = PARAM_DEFAULTS[param];
+  return action;
+}
 
 /**
  * Graphe par défaut : sert de modèle à l'interface et à
@@ -112,22 +192,35 @@ export const DEFAULT_BLUEPRINT = Object.freeze({
     Object.freeze({
       id: 'condition-1',
       type: NODE_TYPES.CONDITION,
-      label: 'Condition',
-      condition: Object.freeze({ metric: 'kills', min: 1, max: null }),
+      label: 'Un seul survivant ?',
+      condition: Object.freeze({ metric: 'playersAlive', min: null, max: 1 }),
     }),
     Object.freeze({
-      id: 'action-1',
+      id: 'action-win',
       type: NODE_TYPES.ACTION,
-      label: 'Action',
-      action: 'killPlayer',
+      label: 'Victoire',
+      actions: Object.freeze([
+        Object.freeze({ type: 'declareWinner', target: 'alive' }),
+        Object.freeze({ type: 'setGameState', state: 'RESULTS' }),
+      ]),
+    }),
+    Object.freeze({
+      id: 'action-next',
+      type: NODE_TYPES.ACTION,
+      label: 'Jour suivant',
+      actions: Object.freeze([
+        Object.freeze({ type: 'advanceDay', amount: 1 }),
+        Object.freeze({ type: 'broadcastMessage', message: 'Un nouveau jour se lève…' }),
+      ]),
     }),
     Object.freeze({ id: 'end', type: NODE_TYPES.END, label: 'Fin' }),
   ]),
   edges: Object.freeze([
     Object.freeze({ from: 'start', to: 'condition-1' }),
-    Object.freeze({ from: 'condition-1', to: 'action-1', label: EDGE_LABELS.TRUE }),
-    Object.freeze({ from: 'condition-1', to: 'end', label: EDGE_LABELS.FALSE }),
-    Object.freeze({ from: 'action-1', to: 'condition-1' }),
+    Object.freeze({ from: 'condition-1', to: 'action-win', label: EDGE_LABELS.TRUE }),
+    Object.freeze({ from: 'condition-1', to: 'action-next', label: EDGE_LABELS.FALSE }),
+    Object.freeze({ from: 'action-win', to: 'end' }),
+    Object.freeze({ from: 'action-next', to: 'end' }),
   ]),
 });
 
@@ -141,10 +234,12 @@ export function createDefaultBlueprint() {
   return {
     version: DEFAULT_BLUEPRINT.version,
     name: DEFAULT_BLUEPRINT.name,
-    nodes: DEFAULT_BLUEPRINT.nodes.map((node) => ({
-      ...node,
-      condition: node.condition ? { ...node.condition } : undefined,
-    })),
+    nodes: DEFAULT_BLUEPRINT.nodes.map((node) => {
+      const copy = { ...node };
+      if (node.condition) copy.condition = { ...node.condition };
+      if (node.actions) copy.actions = node.actions.map((a) => ({ ...a }));
+      return copy;
+    }),
     edges: DEFAULT_BLUEPRINT.edges.map((edge) => ({ ...edge })),
   };
 }
@@ -187,8 +282,39 @@ function toOptionalInt(v, min, max) {
 }
 
 /**
+ * Normalise une action brute : type connu (sinon `killPlayer`), paramètres
+ * du type complétés/bornés ; les clés inconnues sont conservées.
+ *
+ * @param {unknown} raw action brute (objet ou nom de type)
+ * @returns {object} action normalisée
+ */
+function normalizeAction(raw) {
+  const src = isPlainObject(raw) ? raw : { type: raw };
+  const type = typeof src.type === 'string' ? src.type.trim() : '';
+  const action = createAction(type);
+  const params = ACTION_PARAMS[action.type];
+  if (params.includes('amount')) {
+    action.amount = clamp(toInt(src.amount, 1), LIMITS.amount.min, LIMITS.amount.max);
+  }
+  if (params.includes('target')) {
+    action.target = TARGETS.includes(src.target) ? src.target : PARAM_DEFAULTS.target;
+  }
+  if (params.includes('item')) action.item = toStr(src.item, PARAM_DEFAULTS.item);
+  if (params.includes('state')) {
+    action.state = GAME_STATES.includes(src.state) ? src.state : PARAM_DEFAULTS.state;
+  }
+  if (params.includes('message')) {
+    action.message = typeof src.message === 'string' ? src.message : PARAM_DEFAULTS.message;
+  }
+  for (const [key, value] of Object.entries(src)) {
+    if (!(key in action) && key !== 'type') action[key] = value;
+  }
+  return action;
+}
+
+/**
  * Normalise un nœud brut (tel que produit par `yaml.parse`) en nœud du
- * schéma : `id`, `type`, `label`, plus `condition`/`action` selon le type.
+ * schéma : `id`, `type`, `label`, plus `condition`/`actions` selon le type.
  * Les clés inconnues sont conservées telles quelles (rétrocompatibilité).
  *
  * @param {unknown} raw nœud brut
@@ -210,17 +336,26 @@ function normalizeNode(raw, index) {
     const metric = CONDITION_METRICS.includes(rawCond.metric)
       ? rawCond.metric
       : CONDITION_METRICS[0];
-    const min = toOptionalInt(rawCond.min, LIMITS.kills.min, LIMITS.kills.max);
-    const max = toOptionalInt(rawCond.max, LIMITS.kills.min, LIMITS.kills.max);
+    const bounds = conditionBounds(metric);
+    const min = toOptionalInt(rawCond.min, bounds.min, bounds.max);
+    const max = toOptionalInt(rawCond.max, bounds.min, bounds.max);
     node.condition = { metric, min, max };
   }
 
   if (type === NODE_TYPES.ACTION) {
-    node.action = toStr(src.action, ACTION_TYPES[0]);
+    let rawActions = [];
+    if (Array.isArray(src.actions)) rawActions = src.actions;
+    else if (typeof src.action === 'string' && src.action.trim() !== '') {
+      rawActions = [src.action.trim()]; // format historique : `action: killPlayer`
+    }
+    node.actions = rawActions.slice(0, LIMITS.actions.max).map(normalizeAction);
+    if (node.actions.length === 0) node.actions.push(createAction(ACTION_TYPES[0]));
   }
 
-  // Conserve les clés inconnues du nœud (sans les écraser).
+  // Conserve les clés inconnues du nœud (sans les écraser) ; la clé
+  // historique `action` des nœuds d'action est abandonnée.
   for (const [key, value] of Object.entries(src)) {
+    if (type === NODE_TYPES.ACTION && key === 'action') continue;
     if (!(key in node)) node[key] = value;
   }
 
@@ -287,6 +422,65 @@ export function normalizeBlueprint(obj) {
 /* ------------------------------------------------------------------ */
 /* Validation                                                          */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Valide la liste `actions` d'un nœud d'action.
+ *
+ * @param {unknown} actions liste à valider
+ * @param {string} where préfixe des messages (« Nœud N »)
+ * @param {(msg: string) => void} err collecteur d'erreurs
+ */
+function validateActions(actions, where, err) {
+  if (!Array.isArray(actions) || actions.length === 0) {
+    err(`${where} : champ « actions » manquant ou vide (liste d'au moins une action attendue).`);
+    return;
+  }
+  if (actions.length > LIMITS.actions.max) {
+    err(`${where} : trop d'actions : ${actions.length} (maximum : ${LIMITS.actions.max}).`);
+  }
+  actions.forEach((action, j) => {
+    const at = `${where}, action ${j + 1}`;
+    if (!isPlainObject(action)) {
+      err(`${at} : carte attendue.`);
+      return;
+    }
+    if (!ACTION_TYPES.includes(action.type)) {
+      err(
+        `${at} : action inconnue « ${JSON.stringify(action.type)} » ` +
+          `(connues : ${ACTION_TYPES.join(', ')}).`,
+      );
+      return;
+    }
+    const params = ACTION_PARAMS[action.type];
+    if (
+      action.amount !== undefined &&
+      (!Number.isInteger(action.amount) || action.amount < LIMITS.amount.min)
+    ) {
+      err(`${at} : « amount » invalide : ${JSON.stringify(action.amount)} (entier positif attendu).`);
+    }
+    if (action.target !== undefined && !TARGETS.includes(action.target)) {
+      err(
+        `${at} : cible invalide « ${JSON.stringify(action.target)} » ` +
+          `(attendu : ${TARGETS.join(' | ')}).`,
+      );
+    }
+    if (action.type === 'setGameState' && !GAME_STATES.includes(action.state)) {
+      err(
+        `${at} : état de partie invalide « ${JSON.stringify(action.state)} » ` +
+          `(attendu : ${GAME_STATES.join(' | ')}).`,
+      );
+    }
+    if (
+      params.includes('item') &&
+      (typeof action.item !== 'string' || action.item.trim() === '')
+    ) {
+      err(`${at} : « item » manquant ou vide (nom d'objet attendu).`);
+    }
+    if (action.message !== undefined && typeof action.message !== 'string') {
+      err(`${at} : « message » invalide (chaîne attendue).`);
+    }
+  });
+}
 
 /**
  * Valide un objet blueprint (déjà normalisé ou brut) et renvoie la liste des
@@ -365,15 +559,16 @@ export function validateBlueprint(obj) {
               `(connues : ${CONDITION_METRICS.join(', ')}).`,
           );
         }
+        const bounds = conditionBounds(cond.metric);
         for (const bound of ['min', 'max']) {
           const v = cond[bound];
           if (v === undefined || v === null) continue;
           if (typeof v !== 'number' || !Number.isFinite(v)) {
             err(`${where} : « condition.${bound} » invalide : ${JSON.stringify(v)} (nombre attendu).`);
-          } else if (v < LIMITS.kills.min || v > LIMITS.kills.max) {
+          } else if (v < bounds.min || v > bounds.max) {
             err(
               `${where} : « condition.${bound} » hors bornes : ${v} ` +
-                `(attendu entre ${LIMITS.kills.min} et ${LIMITS.kills.max}).`,
+                `(attendu entre ${bounds.min} et ${bounds.max}).`,
             );
           }
         }
@@ -386,16 +581,7 @@ export function validateBlueprint(obj) {
         }
       }
     }
-    if (node.type === NODE_TYPES.ACTION) {
-      if (typeof node.action !== 'string' || node.action.trim() === '') {
-        err(`${where} : champ « action » manquant ou invalide (chaîne non vide attendue).`);
-      } else if (!ACTION_TYPES.includes(node.action)) {
-        err(
-          `${where} : action inconnue « ${node.action} » ` +
-            `(connues : ${ACTION_TYPES.join(', ')}).`,
-        );
-      }
-    }
+    if (node.type === NODE_TYPES.ACTION) validateActions(node.actions, where, err);
   });
 
   // --- edges ---
@@ -474,8 +660,13 @@ export default {
   EDGE_LABEL_LIST,
   CONDITION_METRICS,
   ACTION_TYPES,
+  ACTION_PARAMS,
+  TARGETS,
+  GAME_STATES,
   LIMITS,
   DEFAULT_BLUEPRINT,
+  conditionBounds,
+  createAction,
   createDefaultBlueprint,
   normalizeBlueprint,
   validateBlueprint,

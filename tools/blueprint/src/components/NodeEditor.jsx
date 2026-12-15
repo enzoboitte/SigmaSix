@@ -7,9 +7,10 @@
  * - afficher les champs propres au type :
  *   - `condition` : métrique + nombre de jours min/max (metric « days »)
  *     ou cible/kills min/max (metric « kills ») ;
- *   - `action`    : action libre (texte) ;
+ *   - `action`    : liste ordonnée d'actions (ajout, suppression,
+ *     déplacement, paramètres propres à chaque type via `ACTION_PARAMS`) ;
  * - notifier chaque modification via `onChange(patch)` où `patch` est un
- *   objet partiel `{ type?, label?, condition?, action? }` fusionné par
+ *   objet partiel `{ type?, label?, condition?, actions? }` fusionné par
  *   l'appelant avec le nœud courant.
  *
  * Le panneau est contrôlé : il reçoit le nœud (`node`) et ne conserve aucun
@@ -24,7 +25,12 @@ import {
   NODE_TYPE_LIST,
   CONDITION_METRICS,
   ACTION_TYPES,
+  ACTION_PARAMS,
+  TARGETS,
+  GAME_STATES,
   LIMITS,
+  createAction,
+  conditionBounds,
 } from '../blueprintSchema.js';
 
 /** Libellés français des types de nœuds. */
@@ -41,16 +47,53 @@ export const METRIC_LABELS = Object.freeze({
   deaths: 'Morts (deaths)',
   days: 'Jours (days)',
   playersAlive: 'Joueurs vivants (playersAlive)',
+  score: 'Score',
+  roundTime: 'Temps du round (s)',
 });
 
 /** Libellés français des actions connues. */
 export const ACTION_LABELS = Object.freeze({
-  killPlayer: 'Tuer un joueur',
-  eliminatePlayer: 'Éliminer un joueur',
-  advanceDay: 'Avancer d’un jour',
-  healPlayer: 'Soigner un joueur',
+  killPlayer: 'Tuer des joueurs',
+  eliminatePlayer: 'Éliminer des joueurs',
+  revivePlayer: 'Ressusciter',
+  healPlayer: 'Soigner',
+  damagePlayer: 'Infliger des dégâts',
+  advanceDay: 'Avancer les jours',
   giveItem: 'Donner un objet',
+  removeItem: 'Retirer un objet',
+  addScore: 'Ajouter du score',
+  setGameState: "Changer l'état de partie",
+  declareWinner: 'Déclarer vainqueur',
+  wait: 'Attendre (s)',
+  broadcastMessage: 'Message global',
 });
+
+/** Libellés français des cibles d'action. */
+export const TARGET_LABELS = Object.freeze({
+  random: 'Aléatoire',
+  all: 'Tous',
+  alive: 'Vivants',
+  dead: 'Morts',
+  lastKiller: 'Dernier tueur',
+  leader: 'Leader',
+});
+
+/** Libellés français des états de partie. */
+export const GAME_STATE_LABELS = Object.freeze({
+  MENU: 'Menu',
+  PLAYING: 'En jeu',
+  ROUND_END: 'Fin de round',
+  RESULTS: 'Résultats',
+});
+
+/** Libellé du paramètre `amount` selon le type d'action. */
+function amountLabel(type) {
+  if (type === 'wait') return 'Secondes';
+  if (type === 'advanceDay') return 'Jours';
+  if (type === 'addScore') return 'Points';
+  if (type === 'healPlayer' || type === 'damagePlayer') return 'Quantité';
+  return 'Nombre';
+}
 
 /** Bornes numériques des champs min/max selon la métrique. */
 const BOUNDS = Object.freeze({
@@ -68,6 +111,8 @@ const BOUNDS = Object.freeze({
  * @returns {{min: string, max: string}} libellés des deux bornes
  */
 export function boundLabels(metric) {
+  if (metric === 'score') return { min: 'Score min', max: 'Score max' };
+  if (metric === 'roundTime') return { min: 'Temps min (s)', max: 'Temps max (s)' };
   if (metric === 'days') {
     return { min: 'Jours min', max: 'Jours max' };
   }
@@ -136,13 +181,13 @@ function NumberField({ id, label, value, min, max, onValue, disabled = false }) 
  * @param {object} props
  * @param {object|null} props.node nœud à éditer (`null` => message vide)
  * @param {(patch: object) => void} [props.onChange] appelé à chaque
- *   modification avec un patch partiel `{ type?, label?, condition?, action? }`
+ *   modification avec un patch partiel `{ type?, label?, condition?, actions? }`
  * @param {boolean} [props.disabled] désactive tous les champs
  * @returns {JSX.Element}
  */
 export default function NodeEditor({ node, onChange, disabled = false }) {
   const metric = node?.condition?.metric ?? CONDITION_METRICS[0];
-  const bounds = BOUNDS[metric] ?? LIMITS.kills;
+  const bounds = BOUNDS[metric] ?? conditionBounds(metric);
   const labels = useMemo(() => boundLabels(metric), [metric]);
 
   /** Émet un patch partiel vers l'appelant. */
@@ -173,8 +218,8 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
     if (nextType === NODE_TYPES.CONDITION && !node.condition) {
       patch.condition = { metric: CONDITION_METRICS[0], min: null, max: null };
     }
-    if (nextType === NODE_TYPES.ACTION && !node.action) {
-      patch.action = ACTION_TYPES[0];
+    if (nextType === NODE_TYPES.ACTION && !(Array.isArray(node.actions) && node.actions.length)) {
+      patch.actions = [createAction(ACTION_TYPES[0])];
     }
     emit(patch);
   };
@@ -201,6 +246,107 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
         max: bound === 'max' ? value : (node.condition?.max ?? null),
       },
     });
+  };
+
+  const actions = Array.isArray(node.actions) ? node.actions : [];
+  const maxActions = LIMITS.actions.max;
+
+  /** Émet la nouvelle liste d'actions. */
+  const emitActions = (next) => emit({ actions: next });
+
+  const addAction = () => {
+    if (actions.length >= maxActions) return;
+    emitActions([...actions, createAction(ACTION_TYPES[0])]);
+  };
+
+  const removeAction = (index) => {
+    emitActions(actions.filter((_, i) => i !== index));
+  };
+
+  const moveAction = (index, delta) => {
+    const target = index + delta;
+    if (target < 0 || target >= actions.length) return;
+    const next = actions.slice();
+    [next[index], next[target]] = [next[target], next[index]];
+    emitActions(next);
+  };
+
+  /** Changement de type : nouvelle action, en conservant les paramètres communs. */
+  const changeActionType = (index, nextType) => {
+    if (!ACTION_TYPES.includes(nextType)) return;
+    const fresh = createAction(nextType);
+    const prev = actions[index] ?? {};
+    for (const param of ACTION_PARAMS[nextType] ?? []) {
+      if (prev[param] !== undefined && prev[param] !== null) fresh[param] = prev[param];
+    }
+    emitActions(actions.map((a, i) => (i === index ? fresh : a)));
+  };
+
+  const updateActionParam = (index, param, value) => {
+    emitActions(actions.map((a, i) => (i === index ? { ...a, [param]: value } : a)));
+  };
+
+  /** Rendu d'un paramètre d'action. */
+  const renderParam = (action, index, param) => {
+    const id = `node-editor-action-${index}-${param}`;
+    if (param === 'amount') {
+      return (
+        <NumberField
+          key={param}
+          id={id}
+          label={amountLabel(action.type)}
+          value={action.amount ?? null}
+          min={LIMITS.amount.min}
+          max={LIMITS.amount.max}
+          onValue={(v) => updateActionParam(index, 'amount', v ?? LIMITS.amount.min)}
+          disabled={disabled}
+        />
+      );
+    }
+    if (param === 'target' || param === 'state') {
+      const options = param === 'target' ? TARGETS : GAME_STATES;
+      const optionLabels = param === 'target' ? TARGET_LABELS : GAME_STATE_LABELS;
+      return (
+        <div className="field" key={param}>
+          <label className="field-label" htmlFor={id}>
+            {param === 'target' ? 'Cible' : 'État'}
+          </label>
+          <select
+            id={id}
+            className="select"
+            value={action[param] ?? options[0]}
+            onChange={(e) => updateActionParam(index, param, e.target.value)}
+            disabled={disabled}
+          >
+            {options.map((o) => (
+              <option key={o} value={o}>
+                {optionLabels[o] ?? o}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+    }
+    if (param === 'item' || param === 'message') {
+      return (
+        <div className="field" key={param}>
+          <label className="field-label" htmlFor={id}>
+            {param === 'item' ? 'Objet' : 'Message'}
+          </label>
+          <input
+            id={id}
+            className="input"
+            type="text"
+            value={action[param] ?? ''}
+            placeholder={param === 'item' ? "Nom de l'objet" : 'Texte affiché à tous'}
+            maxLength={param === 'item' ? 60 : 200}
+            onChange={(e) => updateActionParam(index, param, e.target.value)}
+            disabled={disabled}
+          />
+        </div>
+      );
+    }
+    return null;
   };
 
   return (
@@ -303,31 +449,83 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
 
         {type === NODE_TYPES.ACTION && (
           <div className="field">
-            <label className="field-label" htmlFor="node-editor-action">
-              Action
-            </label>
-            <input
-              id="node-editor-action"
-              className="input"
-              type="text"
-              list="node-editor-actions"
-              value={node.action ?? ''}
-              placeholder="Action libre (ex. killPlayer)"
-              maxLength={60}
-              onChange={(e) => emit({ action: e.target.value })}
-              disabled={disabled}
-            />
-            <datalist id="node-editor-actions">
-              {ACTION_TYPES.map((a) => (
-                <option key={a} value={a}>
-                  {ACTION_LABELS[a] ?? a}
-                </option>
-              ))}
-            </datalist>
-            <p className="field-hint">
-              Action libre : n'importe quel texte est accepté ; les actions
-              connues sont suggérées ({ACTION_TYPES.join(', ')}).
-            </p>
+            <span className="field-label">
+              Actions ({actions.length}/{maxActions})
+            </span>
+            <ol className="action-list">
+              {actions.map((action, index) => {
+                const params = ACTION_PARAMS[action.type] ?? [];
+                return (
+                  <li className="action-item" key={index}>
+                    <div className="action-item-header">
+                      <span className="badge badge-neutral">{index + 1}</span>
+                      <select
+                        className="select"
+                        aria-label={`Type de l'action ${index + 1}`}
+                        value={ACTION_TYPES.includes(action.type) ? action.type : ''}
+                        onChange={(e) => changeActionType(index, e.target.value)}
+                        disabled={disabled}
+                      >
+                        {!ACTION_TYPES.includes(action.type) && (
+                          <option value="" disabled>
+                            {String(action.type ?? '—')} (inconnue)
+                          </option>
+                        )}
+                        {ACTION_TYPES.map((a) => (
+                          <option key={a} value={a}>
+                            {ACTION_LABELS[a] ?? a}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-icon"
+                        title="Monter"
+                        aria-label={`Monter l'action ${index + 1}`}
+                        onClick={() => moveAction(index, -1)}
+                        disabled={disabled || index === 0}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-icon"
+                        title="Descendre"
+                        aria-label={`Descendre l'action ${index + 1}`}
+                        onClick={() => moveAction(index, 1)}
+                        disabled={disabled || index === actions.length - 1}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-icon"
+                        title="Supprimer"
+                        aria-label={`Supprimer l'action ${index + 1}`}
+                        onClick={() => removeAction(index)}
+                        disabled={disabled || actions.length <= LIMITS.actions.min}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    {params.length > 0 && (
+                      <div className="action-params">
+                        {params.map((param) => renderParam(action, index, param))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={addAction}
+              disabled={disabled || actions.length >= maxActions}
+            >
+              + Ajouter une action
+            </button>
+            <p className="field-hint">Les actions sont exécutées dans l'ordre.</p>
           </div>
         )}
 

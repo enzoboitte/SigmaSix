@@ -7,8 +7,8 @@ use raylib::ffi::Color;
 use sigma_ecs::{Entity, Registry};
 
 use crate::components::{
-    Collider, Enemy, FogOfWar, FollowTarget, Player, Rigidbody, ShaderComponent, ShaderUniform,
-    Sprite, Tag, Transform2D, Wall,
+    Ammo, Collider, Enemy, FogOfWar, FollowTarget, Player, Rigidbody, ShaderComponent,
+    ShaderUniform, Sprite, Tag, Transform2D, Wall, Weapon,
 };
 use crate::render::layers;
 
@@ -105,6 +105,27 @@ pub fn make_player(r: &mut Registry, x: f32, y: f32) -> Entity
         },
     );
     r.add(e, FogOfWar::default());
+    r.add(
+        e,
+        Weapon
+        {
+            damage:      10,
+            range:       800.0,
+            fire_rate:   15.0,
+            cooldown:    0.0,
+            burst_delay: 0.2,
+            burst_size:  4,
+            burst_left:  0,
+        },
+    );
+    r.add(
+        e,
+        Ammo
+        {
+            current: 30,
+            max:     30,
+        },
+    );
     e
 }
 
