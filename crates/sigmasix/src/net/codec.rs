@@ -68,6 +68,56 @@ impl Net for i32
     { r.read_u32().map(|v| v as i32) }
 }
 
+/// Sent as u32: indices and counts never exceed it.
+impl Net for usize
+{
+    fn write(&self, w: &mut ComponentWriter) -> bool
+    { u32::try_from(*self).is_ok_and(|v| w.write_u32(v)) }
+    fn read(r: &mut ComponentReader<'_>) -> Option<Self>
+    { r.read_u32().map(|v| v as usize) }
+}
+
+impl<T: Net> Net for Option<T>
+{
+    fn write(&self, w: &mut ComponentWriter) -> bool
+    {
+        match self
+        {
+            Some(v) => w.write_u8(1) && v.write(w),
+            None => w.write_u8(0),
+        }
+    }
+    fn read(r: &mut ComponentReader<'_>) -> Option<Self>
+    {
+        match r.read_u8()?
+        {
+            0 => Some(None),
+            1 => Some(Some(T::read(r)?)),
+            _ => None,
+        }
+    }
+}
+
+impl<A: Net, B: Net> Net for (A, B)
+{
+    fn write(&self, w: &mut ComponentWriter) -> bool
+    { self.0.write(w) && self.1.write(w) }
+    fn read(r: &mut ComponentReader<'_>) -> Option<Self>
+    { Some((A::read(r)?, B::read(r)?)) }
+}
+
+/// Fixed size: no length on the wire.
+impl<T: Net, const N: usize> Net for [T; N]
+{
+    fn write(&self, w: &mut ComponentWriter) -> bool
+    { self.iter().all(|v| v.write(w)) }
+    fn read(r: &mut ComponentReader<'_>) -> Option<Self>
+    {
+        let items: Vec<T> = (0..N).map(|_| T::read(r)).collect::<Option<_>>()?;
+        items.try_into().ok()
+    }
+}
+
 impl Net for f32
 {
     fn write(&self, w: &mut ComponentWriter) -> bool
@@ -136,5 +186,17 @@ mod tests
         let mut r = ComponentReader::new(w.data());
         assert_eq!(Sample::read(&mut r), Some(v));
         assert_eq!(Sample::read(&mut ComponentReader::new(&[1, 2])), None);
+    }
+
+    #[test]
+    fn option_tuple_array_round_trip()
+    {
+        let v: [Option<(usize, f32)>; 3] = [Some((2, 1.5)), None, Some((0, -1.0))];
+        let mut w = ComponentWriter::new();
+        assert!(v.write(&mut w));
+        let mut r = ComponentReader::new(w.data());
+        assert_eq!(<[Option<(usize, f32)>; 3]>::read(&mut r), Some(v));
+        // Unknown Option tag is rejected.
+        assert_eq!(Option::<u8>::read(&mut ComponentReader::new(&[7, 0])), None);
     }
 }

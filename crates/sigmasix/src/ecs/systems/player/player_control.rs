@@ -7,7 +7,7 @@ use std::rc::Rc;
 use raylib::ffi::{self, Color, KeyboardKey};
 use sigma_ecs::{Entity, Registry};
 
-use crate::components::{Ammo, LocalPlayer, Player, Projectile, Rigidbody, Transform2D, Weapon};
+use crate::components::{LocalPlayer, Magazine, Player, Projectile, Rigidbody, Transform2D, Weapon};
 use crate::core::input;
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
@@ -62,6 +62,8 @@ pub struct PlayerControlSystem
 {
     pub camera:     Option<Rc<RefCell<SceneCamera>>>,
     fire_requested: HashSet<Entity>,
+    /// Local player's rounds at the previous draw, to detect its shots.
+    last_rounds:    Option<i32>,
 }
 
 impl PlayerControlSystem
@@ -118,10 +120,18 @@ impl System for PlayerControlSystem
             tr.angle  = (mouse.y - tr.y).atan2(mouse.x - tr.x).to_degrees();
 
             // Unarmed entities still move and aim, they just cannot fire.
-            if !r.has::<Weapon>(e) || !r.has::<Ammo>(e)
+            if !r.has::<Weapon>(e) || !r.has::<Magazine>(e)
             { continue; }
 
-            let ammo = r.get::<Ammo>(e).current;
+            // Untracked reads: `get` marks the component changed and would resend it every tick.
+            let ammo = r.get_untracked::<Magazine>(e).current;
+            let idle = {
+                let w = r.get_untracked::<Weapon>(e);
+                w.cooldown <= 0.0 && w.burst_left == 0
+            };
+            if idle && !fire
+            { continue; }
+
             let (shoot, weapon) = {
                 let w = r.get::<Weapon>(e);
                 (tick_weapon(w, dt, fire, ammo), *w)
@@ -129,7 +139,7 @@ impl System for PlayerControlSystem
 
             if shoot
             {
-                const PROJECTILE_SPEED: f32 = 400.0;
+                const PROJECTILE_SPEED: f32 = 600.0;
 
                 let src = *r.get::<Transform2D>(e);
                 let p   = make_projectile(r, src.x, src.y, 8.0, 8.0, YELLOW);
@@ -154,19 +164,30 @@ impl System for PlayerControlSystem
                     },
                 );
 
-                if let Some(cam) = &self.camera
-                { cam.borrow_mut().add_shake(0.5); }
-
-                r.get::<Ammo>(e).current -= 1;
+                r.get::<Magazine>(e).current -= 1;
             }
         }
     }
 
-    // Aim line towards the mouse, for the player controlled on this machine.
+    // Shot feedback and aim line, for the player controlled on this machine.
     fn draw_overlay(&mut self, r: &mut Registry)
     {
         for e in r.entities_with::<LocalPlayer>()
         {
+            // Draw runs only where the game is displayed (client or solo), unlike
+            // fixed_update which runs on the server: shake here so the shooter sees it.
+            // shortcut: any drop of rounds counts as a shot, revisit when weapon switching lands.
+            let rounds = r.try_get_untracked::<Magazine>(e).map(|m| m.current);
+            if let (Some(now), Some(before)) = (rounds, self.last_rounds)
+            {
+                if now < before
+                {
+                    if let Some(cam) = &self.camera
+                    { cam.borrow_mut().add_shake(0.5); }
+                }
+            }
+            self.last_rounds = rounds;
+
             if r.try_get_untracked::<Transform2D>(e).is_none()
             { continue; }
             let pos   = render_position(r, e);

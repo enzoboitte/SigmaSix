@@ -22,8 +22,8 @@ use sigma_ecs::{Entity, Registry, NULL_ENTITY};
 use sigma_ui::Screen;
 
 use crate::components::{
-    Ammo, Collider, Dead, Enemy, FogOfWar, Player, Projectile, ShaderComponent, Sprite, Tag,
-    Transform2D, Wall,
+    Collider, Dead, Enemy, FogOfWar, Inventory, Magazine, Player, Projectile, ShaderComponent,
+    Sprite, Tag, Transform2D, Wall, Weapon,
 };
 use crate::core::config_file::{ConfigFile, SigmaConfig};
 use crate::core::system::System;
@@ -291,7 +291,9 @@ fn run<B: NetBackend>(backend: B)
         .replicate::<Projectile>()
         .replicate::<ShaderComponent>()
         .replicate::<FogOfWar>()
-        .replicate::<Ammo>()
+        .replicate::<Magazine>()
+        .replicate::<Weapon>()
+        .replicate::<Inventory>()
         .spawn_player(|r, peer| make_player(r, 400.0 + 40.0 * peer as f32, 300.0))
         .camera(camera.clone());
 

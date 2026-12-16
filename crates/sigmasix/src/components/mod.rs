@@ -182,12 +182,25 @@ impl Default for Projectile
     }
 }
 
+/// Kind of ammunition a weapon uses; also indexes `Inventory::reserve`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AmmoType
+{
+    #[default]
+    Pistol,
+    Rifle,
+    Shotgun,
+}
+
+pub const AMMO_TYPE_COUNT: usize = 3;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Weapon
 {
-    pub damage:    i32,
+    pub ammo_type:   AmmoType,
+    pub damage:      i32,
     /// Distance travelled by a projectile before it disappears, in world units.
-    pub range:     f32,
+    pub range:       f32,
     /// Shots per second inside a burst.
     pub fire_rate:   f32,
     /// Seconds left before the next shot.
@@ -206,6 +219,7 @@ impl Default for Weapon
     {
         Self
         {
+            ammo_type:   AmmoType::Pistol,
             damage:      10,
             range:       800.0,
             fire_rate:   5.0,
@@ -217,11 +231,23 @@ impl Default for Weapon
     }
 }
 
+/// Magazine of the weapon in hand: rounds left and capacity.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Ammo
+pub struct Magazine
 {
     pub current: i32,
     pub max:     i32,
+}
+
+/// Weapons carried by a player. The weapon in hand lives in the entity's
+/// `Weapon` and `Magazine` components; its slot is only written back on switch.
+#[derive(Debug, Clone, Default)]
+pub struct Inventory
+{
+    pub active_slot: usize,
+    pub slots:       [Option<(Weapon, Magazine)>; 3],
+    /// Spare rounds, indexed by `AmmoType as usize`.
+    pub reserve:     [i32; AMMO_TYPE_COUNT],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -399,7 +425,39 @@ net_struct!(Projectile {
     owner,
     damage
 });
-net_struct!(Ammo { current, max });
+net_struct!(Magazine { current, max });
+net_struct!(Weapon {
+    ammo_type,
+    damage,
+    range,
+    fire_rate,
+    cooldown,
+    burst_delay,
+    burst_size,
+    burst_left
+});
+net_struct!(Inventory {
+    active_slot,
+    slots,
+    reserve
+});
+
+impl Net for AmmoType
+{
+    fn write(&self, w: &mut nbnetv2::ComponentWriter) -> bool
+    { w.write_u8(*self as u8) }
+
+    fn read(r: &mut nbnetv2::ComponentReader<'_>) -> Option<Self>
+    {
+        Some(match r.read_u8()?
+        {
+            0 => Self::Pistol,
+            1 => Self::Rifle,
+            2 => Self::Shotgun,
+            _ => return None,
+        })
+    }
+}
 
 impl Net for ShaderUniform
 {

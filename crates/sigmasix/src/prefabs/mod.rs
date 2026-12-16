@@ -1,5 +1,7 @@
 //! Prefabs = functions that assemble components onto an entity.
 
+pub mod weapons;
+
 use std::collections::BTreeMap;
 
 use rand::Rng;
@@ -7,8 +9,8 @@ use raylib::ffi::Color;
 use sigma_ecs::{Entity, Registry};
 
 use crate::components::{
-    Ammo, Collider, Enemy, FogOfWar, FollowTarget, Player, Rigidbody, ShaderComponent,
-    ShaderUniform, Sprite, Tag, Transform2D, Wall, Weapon,
+    AmmoType, Collider, Enemy, FogOfWar, FollowTarget, Inventory, Player, Rigidbody,
+    ShaderComponent, ShaderUniform, Sprite, Tag, Transform2D, Wall,
 };
 use crate::render::layers;
 
@@ -105,27 +107,19 @@ pub fn make_player(r: &mut Registry, x: f32, y: f32) -> Entity
         },
     );
     r.add(e, FogOfWar::default());
-    r.add(
-        e,
-        Weapon
-        {
-            damage:      10,
-            range:       800.0,
-            fire_rate:   15.0,
-            cooldown:    0.0,
-            burst_delay: 0.2,
-            burst_size:  4,
-            burst_left:  0,
-        },
-    );
-    r.add(
-        e,
-        Ammo
-        {
-            current: 30,
-            max:     30,
-        },
-    );
+    
+    // Starts with a rifle in hand and a pistol in the second slot.
+    let mut inventory = Inventory::default();
+    weapons::give_weapon(&mut inventory, AmmoType::Rifle);
+    weapons::give_weapon(&mut inventory, AmmoType::Pistol);
+    inventory.reserve[AmmoType::Rifle as usize] = 90;
+    inventory.reserve[AmmoType::Pistol as usize] = 36;
+    if let Some((weapon, magazine)) = inventory.slots[inventory.active_slot]
+    {
+        r.add(e, weapon);
+        r.add(e, magazine);
+    }
+    r.add(e, inventory);
     e
 }
 
