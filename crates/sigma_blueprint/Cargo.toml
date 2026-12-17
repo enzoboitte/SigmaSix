@@ -1,0 +1,11 @@
+[package]
+name = "sigma_blueprint"
+version.workspace = true
+edition.workspace = true
+description = "Server-side SigmaSix Blueprint rules for sigma_ecs and nbnetv2"
+
+[dependencies]
+sigma_ecs = { path = "../sigma_ecs" }
+sigma_yaml = { path = "../sigma_yaml" }
+nbnetv2 = { path = "../nbnetv2" }
+rand = "0.8"

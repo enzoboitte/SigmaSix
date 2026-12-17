@@ -1,0 +1,163 @@
+# HUD en jeu (tds-modern-gui-pixel-art). Référence 640x360 en Expand : suit les bords de la fenêtre, pixel art x2 en 1280x720.
+# Décollé des bords (~22 px) : la vignette de sang liée à la vie y est dessinée par-dessus.
+# Les Id sont pilotés par PlayerUISystem (crates/sigmasix/src/ecs/systems/player/player_ui.rs).
+Screen:
+  Size: [640, 360]
+  Scale: Expand
+Styles:
+  HudTitle:
+    TextSize: 8
+    TextColor: "#c49943"
+    BorderWidth: 0
+    Align: Center
+  HudValue:
+    TextSize: 14
+    TextColor: "#ffffff"
+    BorderWidth: 0
+    Align: Right
+  HudSmall:
+    TextSize: 8
+    TextColor: "#9a7a25"
+    BorderWidth: 0
+    Align: Left
+  HudHp:
+    TextSize: 8
+    TextColor: "#ffffff"
+    BorderWidth: 0
+    Align: Left
+  HudKey:
+    TextSize: 7
+    TextColor: "#c49943"
+    BorderWidth: 0
+    Align: Left
+Elements:
+  # Panneau arme / vie / munitions, en bas à gauche
+  - Type: Image
+    Id: panel
+    Anchor: BottomLeft
+    Position: [24, -22]
+    Size: [144, 72]
+    Image: ../tds-modern-gui-pixel-art/PNG/HUD/CHARACTER HUD/HP ARMOR AMMO HUD.png
+    Children:
+      - Type: Label
+        Id: weapon_name
+        Text: FUSIL
+        Position: [7, 1]
+        Size: [68, 16]
+        Style: HudTitle
+      - Type: Image
+        Id: weapon_icon
+        Position: [2, 19]
+        Size: [79, 46]
+        Image: ../tds-modern-gui-pixel-art/PNG/HUD/WEAPON ICONS/SMG HUD.png
+      # Barre de rechargement, par-dessus le bas de l'icône (visible pendant un rechargement)
+      - Type: Container
+        Id: reload
+        Position: [6, 56]
+        Size: [71, 7]
+        Visible: false
+        Children:
+          - Type: Image
+            Size: [71, 7]
+            Image: ../tds-modern-gui-pixel-art/PNG/Settings/Bar BG.png
+          - Type: Image
+            Id: reload_bar
+            Size: [71, 7]
+            Image: ../tds-modern-gui-pixel-art/PNG/Settings/Bar.png
+            Fill: Left
+            Min: 0
+            Max: 1
+            Value: 0.5
+      # Vie
+      - Type: Image
+        Position: [87, 23]
+        Size: [15, 14]
+        Image: ../tds-modern-gui-pixel-art/PNG/HUD/CHARACTER HUD/HP Icon.png
+      - Type: Label
+        Id: hp_text
+        Text: "100"
+        Position: [104, 20]
+        Size: [36, 11]
+        Style: HudHp
+      - Type: Image
+        Position: [105, 31]
+        Size: [34, 6]
+        Image: ../tds-modern-gui-pixel-art/PNG/Settings/Bar BG.png
+      - Type: Image
+        Id: hp_bar
+        Position: [105, 31]
+        Size: [34, 6]
+        Image: ../tds-modern-gui-pixel-art/PNG/Settings/Bar.png
+        Fill: Left
+        Min: 0
+        Max: 100
+        Value: 100
+      # Munitions : chargeur / réserve
+      - Type: Image
+        Position: [88, 50]
+        Size: [11, 8]
+        Image: ../tds-modern-gui-pixel-art/PNG/HUD/CHARACTER HUD/Ammo Icon.png
+      - Type: Label
+        Id: ammo_text
+        Text: "30"
+        Position: [100, 44]
+        Size: [22, 20]
+        Style: HudValue
+      - Type: Label
+        Id: reserve_text
+        Text: /90
+        Position: [122, 48]
+        Size: [21, 14]
+        Style: HudSmall
+  # Emplacements d'armes (touches 1 2 3), en bas au centre
+  - Type: Container
+    Id: slots
+    Anchor: Bottom
+    Position: [0, -22]
+    Size: [104, 32]
+    Children:
+      - Type: Image
+        Id: slot0
+        Position: [0, 0]
+        Size: [32, 32]
+        Image: ../tds-modern-gui-pixel-art/PNG/Inventory and Stats/Inventory Cell.png
+      - Type: Image
+        Id: slot0_icon
+        Position: [2, 9]
+        Size: [28, 16]
+        Image: ../tds-modern-gui-pixel-art/PNG/HUD/WEAPON ICONS/SMG HUD.png
+      - Type: Label
+        Text: "1"
+        Position: [2, 1]
+        Size: [8, 9]
+        Style: HudKey
+      - Type: Image
+        Id: slot1
+        Position: [36, 0]
+        Size: [32, 32]
+        Image: ../tds-modern-gui-pixel-art/PNG/Inventory and Stats/Inventory Cell.png
+      - Type: Image
+        Id: slot1_icon
+        Position: [38, 9]
+        Size: [28, 16]
+        Image: ../tds-modern-gui-pixel-art/PNG/HUD/WEAPON ICONS/Pistol HUD.png
+      - Type: Label
+        Text: "2"
+        Position: [38, 1]
+        Size: [8, 9]
+        Style: HudKey
+      - Type: Image
+        Id: slot2
+        Position: [72, 0]
+        Size: [32, 32]
+        Image: ../tds-modern-gui-pixel-art/PNG/Inventory and Stats/Inventory Cell.png
+      - Type: Image
+        Id: slot2_icon
+        Position: [74, 9]
+        Size: [28, 16]
+        Image: ../tds-modern-gui-pixel-art/PNG/HUD/WEAPON ICONS/MG HUD.png
+      - Type: Label
+        Text: "3"
+        Position: [74, 1]
+        Size: [8, 9]
+        Style: HudKey

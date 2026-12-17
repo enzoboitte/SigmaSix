@@ -1,0 +1,50 @@
+# Menu principal (actions lues par crates/sigmasix/src/menu/mod.rs).
+Screen:
+  Size: [640, 360]
+  Scale: Fit
+Elements:
+  - Type: Image
+    Size: [640, 360]
+    Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Background.png
+  # shortcut: logo de test du pack, à remplacer par le logo SigmaSix.
+  - Type: Image
+    Id: logo
+    Anchor: Top
+    Position: [0, 50]
+    Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Test Logo.png
+  - Type: Button
+    Text: CAMPAGNE
+    Anchor: Top
+    Position: [0, 140]
+    Size: [180, 36]
+    Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+    Slice: [4, 4, 4, 4]
+    Style: MenuButton
+    Action: Campaign
+  - Type: Button
+    Text: MULTIJOUEUR
+    Anchor: Top
+    Position: [0, 184]
+    Size: [180, 36]
+    Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+    Slice: [4, 4, 4, 4]
+    Style: MenuButton
+    Action: Multiplayer
+  - Type: Button
+    Text: PARAMETRES
+    Anchor: Top
+    Position: [0, 228]
+    Size: [180, 36]
+    Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+    Slice: [4, 4, 4, 4]
+    Style: MenuButton
+    Action: Settings
+  - Type: Button
+    Text: QUITTER
+    Anchor: Top
+    Position: [0, 272]
+    Size: [180, 36]
+    Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+    Slice: [4, 4, 4, 4]
+    Style: MenuButton
+    Action: Quit

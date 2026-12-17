@@ -109,6 +109,12 @@ pub struct Element
     pub show_value: bool,
     pub edit:       bool,
     pub tint:       Color,
+    /// Image: side the image grows from as `value` goes from `min` to `max` (`Fill:` Left, Right,
+    /// Top or Bottom); empty = always drawn whole. Makes bars out of images.
+    pub fill:       String,
+    /// Image: 9-slice borders `[left, top, right, bottom]` in image pixels (`Slice:`): corners
+    /// keep their size (× UI scale), edges and centre stretch. Frames of any size from one image.
+    pub slice:      Option<[f32; 4]>,
     /// Draw order among siblings (`Z:`, default 0): higher = drawn later, on top.
     pub z:          i32,
     /// Tilemap: size of one tile in the tileset (`Image`), in pixels.
@@ -156,6 +162,8 @@ impl Default for Element
             grid:       (0, 0),
             tiles:      Vec::new(),
             tint:       WHITE,
+            fill:       String::new(),
+            slice:      None,
             z:          0,
             buffer:     Vec::new(),
             bounds:     Rectangle
@@ -765,6 +773,8 @@ impl Screen
             enabled: n.get("Enabled").as_bool_or(true),
             closable: n.get("Closable").as_bool_or(true),
             show_value: n.get("ShowValue").as_bool(),
+            fill: n.get("Fill").as_string(),
+            slice: <[f32; 4]>::try_from(n.get("Slice").as_floats()).ok(),
             z: n.get("Z").as_int_or(0) as i32,
             components: n.get("Components").clone(),
             prefab: n.get("Prefab").as_string(),
@@ -867,6 +877,19 @@ impl Screen
             e.text = t.to_string();
             e.set_buffer(t);
         }
+    }
+
+    /// Replaces the image of `id` (path relative to the .yml, like `Image:`); loads it once.
+    pub fn set_image(&mut self, id: &str, path: &str)
+    {
+        if !path.is_empty() && !self.textures.contains_key(path)
+        {
+            let p   = cstr(&format!("{}{}", self.dir, path));
+            let tex = unsafe { ffi::LoadTexture(p.as_ptr()) };
+            self.textures.insert(path.to_string(), tex);
+        }
+        if let Some(e) = self.find(id)
+        { e.image = path.to_string(); }
     }
 
     pub fn set_visible(&mut self, id: &str, v: bool)
@@ -1160,6 +1183,65 @@ unsafe fn rounded_button(b: Rectangle, text: *const c_char) -> bool
     clicked
 }
 
+// 3×3 (source, destination) pieces of a 9-slice: borders (image pixels) scaled by `scale`,
+// clamped so opposite borders never overlap in a box smaller than them.
+fn nine_slice(src: Rectangle, dst: Rectangle, borders: [f32; 4], scale: f32) -> Vec<(Rectangle, Rectangle)>
+{
+    let [l, t, r, b] = borders.map(|v| v.max(0.0));
+    let fit = |a: f32, c: f32, room: f32| {
+        let k = if a + c > room && a + c > 0.0 { room / (a + c) } else { 1.0 };
+        (a * k, c * k)
+    };
+    let (dl, dr) = fit(l * scale, r * scale, dst.width);
+    let (dt, db) = fit(t * scale, b * scale, dst.height);
+    let xs = [(src.x, l, dst.x, dl), (src.x + l, src.width - l - r, dst.x + dl, dst.width - dl - dr), (src.x + src.width - r, r, dst.x + dst.width - dr, dr)];
+    let ys = [(src.y, t, dst.y, dt), (src.y + t, src.height - t - b, dst.y + dt, dst.height - dt - db), (src.y + src.height - b, b, dst.y + dst.height - db, db)];
+    let mut out = Vec::with_capacity(9);
+    for &(sy, sh, dy, dh) in &ys
+    {
+        for &(sx, sw, dx, dw) in &xs
+        {
+            if sw > 0.0 && sh > 0.0 && dw > 0.0 && dh > 0.0
+            {
+                out.push((
+                    Rectangle { x: sx, y: sy, width: sw, height: sh },
+                    Rectangle { x: dx, y: dy, width: dw, height: dh },
+                ));
+            }
+        }
+    }
+    out
+}
+
+// Part of the image (`src`) and of its box (`dst`) shown at fill ratio `p`, growing from `from`.
+fn fill_rects(src: Rectangle, dst: Rectangle, from: &str, p: f32) -> (Rectangle, Rectangle)
+{
+    if !matches!(from, "Left" | "Right" | "Top" | "Bottom")
+    { return (src, dst); }
+    let (mut s, mut d) = (src, dst);
+    if from == "Left" || from == "Right"
+    {
+        s.width *= p;
+        d.width *= p;
+        if from == "Right"
+        {
+            s.x += src.width - s.width;
+            d.x += dst.width - d.width;
+        }
+    }
+    else
+    {
+        s.height *= p;
+        d.height *= p;
+        if from == "Bottom"
+        {
+            s.y += src.height - s.height;
+            d.y += dst.height - d.height;
+        }
+    }
+    (s, d)
+}
+
 // "Tiles:" rows of space-separated tileset indices, "." (or any non-number) = empty cell.
 // Returns the cells row-major and (columns, rows); short rows are padded with empty cells.
 fn parse_tiles(rows: &[String]) -> (Vec<i32>, (usize, usize))
@@ -1280,10 +1362,46 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                     width:  tx.width as f32,
                     height: tx.height as f32,
                 };
-                ffi::DrawTexturePro(*tx, src, b, Vector2 { x: 0.0, y: 0.0 }, 0.0, tint);
+                let disabled = ffi::GuiGetState() == STATE_DISABLED;
+                let tint     = if disabled
+                { ffi::ColorBrightness(tint, -0.5) }
+                else
+                { tint };
+                let (src, dst) = if let Some(borders) = e.slice
+                {
+                    for (s, d) in nine_slice(src, b, borders, scale)
+                    { ffi::DrawTexturePro(*tx, s, d, Vector2 { x: 0.0, y: 0.0 }, 0.0, tint); }
+                    (src, Rectangle { width: 0.0, ..b })
+                }
+                else if e.fill.is_empty()
+                { (src, b) }
+                else
+                {
+                    let span = e.max - e.min;
+                    let p    = if span != 0.0
+                    { ((e.value - e.min) / span).clamp(0.0, 1.0) }
+                    else
+                    { 1.0 };
+                    fill_rects(src, b, &e.fill, p)
+                };
+                if dst.width > 0.0 && dst.height > 0.0
+                { ffi::DrawTexturePro(*tx, src, dst, Vector2 { x: 0.0, y: 0.0 }, 0.0, tint); }
                 if !text.is_null() && t == "Button"
                 {
-                    let align = ffi::GuiGetStyle(LABEL, TEXT_ALIGNMENT);
+                    // Text in the Button theme colour of its visual state (hover, click...),
+                    // drawn by GuiLabel which reads the Label colour of the current raygui state.
+                    let look = if disabled
+                    { STATE_DISABLED }
+                    else if hover && ffi::IsMouseButtonDown(MOUSE_LEFT)
+                    { STATE_PRESSED }
+                    else if hover
+                    { STATE_FOCUSED }
+                    else
+                    { 0 };
+                    let label_color = 2 + 3 * ffi::GuiGetState();
+                    let saved_color = ffi::GuiGetStyle(LABEL, label_color);
+                    let align       = ffi::GuiGetStyle(LABEL, TEXT_ALIGNMENT);
+                    ffi::GuiSetStyle(LABEL, label_color, ffi::GuiGetStyle(BUTTON, 2 + 3 * look));
                     ffi::GuiSetStyle(
                         LABEL,
                         TEXT_ALIGNMENT,
@@ -1291,6 +1409,7 @@ fn draw_element(e: &mut Element, scale: f32, ctx: &mut Ctx)
                     );
                     ffi::GuiLabel(b, text);
                     ffi::GuiSetStyle(LABEL, TEXT_ALIGNMENT, align);
+                    ffi::GuiSetStyle(LABEL, label_color, saved_color);
                 }
                 if hover && ffi::IsMouseButtonReleased(MOUSE_LEFT)
                 { ctx.fire(e); }
@@ -1464,6 +1583,40 @@ mod tests
     }
 
     #[test]
+    fn fill_crops_image_from_the_given_side()
+    {
+        let r = |x, y, width, height| Rectangle { x, y, width, height };
+        let src = r(0.0, 0.0, 20.0, 10.0);
+        let dst = r(100.0, 50.0, 40.0, 20.0);
+        let f = |from, p| {
+            let (s, d) = fill_rects(src, dst, from, p);
+            ([s.x, s.y, s.width, s.height], [d.x, d.y, d.width, d.height])
+        };
+        assert_eq!(f("Left", 0.25), ([0.0, 0.0, 5.0, 10.0], [100.0, 50.0, 10.0, 20.0]));
+        assert_eq!(f("Right", 0.25), ([15.0, 0.0, 5.0, 10.0], [130.0, 50.0, 10.0, 20.0]));
+        assert_eq!(f("Top", 0.5), ([0.0, 0.0, 20.0, 5.0], [100.0, 50.0, 40.0, 10.0]));
+        assert_eq!(f("Bottom", 0.5), ([0.0, 5.0, 20.0, 5.0], [100.0, 60.0, 40.0, 10.0]));
+        assert_eq!(f("Nope", 0.5).1, [100.0, 50.0, 40.0, 20.0]);
+    }
+
+    #[test]
+    fn nine_slice_keeps_corners_and_stretches_the_middle()
+    {
+        let r = |x, y, width, height| Rectangle { x, y, width, height };
+        let parts = nine_slice(r(0.0, 0.0, 30.0, 30.0), r(100.0, 0.0, 200.0, 90.0), [10.0, 10.0, 10.0, 10.0], 2.0);
+        assert_eq!(parts.len(), 9);
+        let (s, d) = parts[0];
+        assert_eq!([s.width, s.height, d.x, d.width, d.height], [10.0, 10.0, 100.0, 20.0, 20.0]);
+        let (s, d) = parts[4];
+        assert_eq!([s.x, s.width, d.x, d.y, d.width, d.height], [10.0, 10.0, 120.0, 20.0, 160.0, 50.0]);
+        let (_, d) = parts[8];
+        assert_eq!([d.x + d.width, d.y + d.height], [300.0, 90.0]);
+        // Box smaller than the borders: they shrink, nothing overlaps.
+        let parts = nine_slice(r(0.0, 0.0, 30.0, 30.0), r(0.0, 0.0, 10.0, 10.0), [10.0, 10.0, 10.0, 10.0], 1.0);
+        assert!(parts.iter().all(|(_, d)| d.x + d.width <= 10.0 && d.y + d.height <= 10.0));
+    }
+
+    #[test]
     fn loads_tilemap()
     {
         let path = std::env::temp_dir().join("sigma_ui_test_tilemap.yml");
@@ -1503,7 +1656,7 @@ mod tests
         let path = std::env::temp_dir().join("sigma_ui_test_components.yml");
         std::fs::write(
             &path,
-            "Elements:\n  - Type: Image\n    Id: tank\n    Prefab: Tank\n    Components:\n      Health: {Max: 300}\n      Solid: {}\n    Children:\n      - {Type: Image, Components: {Health: {Max: 5}}}\n  - {Type: Label}\n",
+            "Elements:\n  - Type: Image\n    Id: tank\n    Slice: [1, 2, 3, 4]\n    Prefab: Tank\n    Components:\n      Health: {Max: 300}\n      Solid: {}\n    Children:\n      - {Type: Image, Components: {Health: {Max: 5}}}\n  - {Type: Label}\n",
         )
         .unwrap();
         let mut s = Screen::default();
@@ -1517,6 +1670,8 @@ mod tests
             300
         );
         assert!(tanks[0].has_component("Solid"));
+        assert_eq!(tanks[0].slice, Some([1.0, 2.0, 3.0, 4.0]));
+        assert_eq!(tanks[1].slice, None);
         assert!(!tanks[1].has_component("Solid"));
         assert_eq!(s.with_component("Missing").len(), 0);
     }

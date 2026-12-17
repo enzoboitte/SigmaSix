@@ -1,3 +1,4 @@
+import { defaults, EVENTS, METRICS, OPS } from './match.js';
 /**
  * Schéma du graphe de mini-jeux du blueprint (façon « Blue Prince »).
  *
@@ -56,6 +57,7 @@ export const SCHEMA_VERSION = 1;
 /** Types de nœuds connus du graphe. */
 export const NODE_TYPES = Object.freeze({
   START: 'start',
+  EVENT: 'event',
   CONDITION: 'condition',
   ACTION: 'action',
   END: 'end',
@@ -64,6 +66,7 @@ export const NODE_TYPES = Object.freeze({
 /** Liste des types de nœuds (pour validation et interface). */
 export const NODE_TYPE_LIST = Object.freeze([
   NODE_TYPES.START,
+  NODE_TYPES.EVENT,
   NODE_TYPES.CONDITION,
   NODE_TYPES.ACTION,
   NODE_TYPES.END,
@@ -85,7 +88,7 @@ export const CONDITION_METRICS = Object.freeze([
   'days',
   'playersAlive',
   'score',
-  'roundTime',
+  'roundTime', 'players', 'remaining', 'variable', 'state',
 ]);
 
 /** Actions connues pour un nœud de type `action`. */
@@ -102,11 +105,11 @@ export const ACTION_TYPES = Object.freeze([
   'setGameState',
   'declareWinner',
   'wait',
-  'broadcastMessage',
+  'broadcastMessage', 'setVariable', 'addVariable', 'showText', 'hideText',
 ]);
 
 /** Cibles possibles d'une action. */
-export const TARGETS = Object.freeze(['random', 'all', 'alive', 'dead', 'lastKiller', 'leader']);
+export const TARGETS = Object.freeze(['random', 'all', 'alive', 'dead', 'lastKiller', 'leader', 'actor', 'victim']);
 
 /** États de partie acceptés par `setGameState`. */
 export const GAME_STATES = Object.freeze(['MENU', 'PLAYING', 'ROUND_END', 'RESULTS']);
@@ -132,6 +135,10 @@ export const ACTION_PARAMS = Object.freeze({
   setGameState: Object.freeze(['state']),
   declareWinner: Object.freeze(['target']),
   wait: Object.freeze(['amount']),
+  setVariable: Object.freeze(['variable', 'value']),
+  addVariable: Object.freeze(['variable', 'value']),
+  showText: Object.freeze(['element', 'message', 'target']),
+  hideText: Object.freeze(['element', 'target']),
   broadcastMessage: Object.freeze(['message']),
 });
 
@@ -141,7 +148,7 @@ const PARAM_DEFAULTS = Object.freeze({
   target: 'random',
   item: 'objet',
   state: 'PLAYING',
-  message: '',
+  message: '', variable: 'bonus', value: 1, element: 'score',
 });
 
 /** Bornes du graphe et de ses éléments (utilisées par la normalisation). */
@@ -163,7 +170,8 @@ export const LIMITS = Object.freeze({
  * (0..9999) pour `score` et `roundTime`.
  */
 export function conditionBounds(metric) {
-  return metric === 'score' || metric === 'roundTime' ? LIMITS.conditionValue : LIMITS.kills;
+  if (metric === 'variable') return { min: -999999, max: 999999 };
+  return ['score', 'roundTime', 'remaining', 'days'].includes(metric) ? LIMITS.conditionValue : LIMITS.kills;
 }
 
 /**
@@ -288,7 +296,7 @@ function toOptionalInt(v, min, max) {
  * @param {unknown} raw action brute (objet ou nom de type)
  * @returns {object} action normalisée
  */
-function normalizeAction(raw) {
+function normalizeAction(raw, custom) {
   const src = isPlainObject(raw) ? raw : { type: raw };
   const type = typeof src.type === 'string' ? src.type.trim() : '';
   const action = createAction(type);
@@ -301,10 +309,13 @@ function normalizeAction(raw) {
   }
   if (params.includes('item')) action.item = toStr(src.item, PARAM_DEFAULTS.item);
   if (params.includes('state')) {
-    action.state = GAME_STATES.includes(src.state) ? src.state : PARAM_DEFAULTS.state;
+    action.state = (custom || GAME_STATES.includes(src.state)) ? src.state : PARAM_DEFAULTS.state;
   }
   if (params.includes('message')) {
     action.message = typeof src.message === 'string' ? src.message : PARAM_DEFAULTS.message;
+  }
+  for (const key of ['variable', 'element', 'value']) {
+    if (params.includes(key)) action[key] = src[key] ?? PARAM_DEFAULTS[key];
   }
   for (const [key, value] of Object.entries(src)) {
     if (!(key in action) && key !== 'type') action[key] = value;
@@ -321,7 +332,7 @@ function normalizeAction(raw) {
  * @param {number} index position dans la liste (pour l'identifiant de repli)
  * @returns {object} nœud normalisé
  */
-function normalizeNode(raw, index) {
+function normalizeNode(raw, index, custom) {
   const src = isPlainObject(raw) ? raw : {};
   const type = NODE_TYPE_LIST.includes(src.type) ? src.type : NODE_TYPES.ACTION;
 
@@ -340,6 +351,9 @@ function normalizeNode(raw, index) {
     const min = toOptionalInt(rawCond.min, bounds.min, bounds.max);
     const max = toOptionalInt(rawCond.max, bounds.min, bounds.max);
     node.condition = { metric, min, max };
+    for (const key of ['variable', 'state', 'tests', 'mode']) {
+      if (key in rawCond) node.condition[key] = rawCond[key];
+    }
   }
 
   if (type === NODE_TYPES.ACTION) {
@@ -348,7 +362,7 @@ function normalizeNode(raw, index) {
     else if (typeof src.action === 'string' && src.action.trim() !== '') {
       rawActions = [src.action.trim()]; // format historique : `action: killPlayer`
     }
-    node.actions = rawActions.slice(0, LIMITS.actions.max).map(normalizeAction);
+    node.actions = rawActions.slice(0, LIMITS.actions.max).map(a => normalizeAction(a, custom));
     if (node.actions.length === 0) node.actions.push(createAction(ACTION_TYPES[0]));
   }
 
@@ -372,6 +386,7 @@ function normalizeNode(raw, index) {
 function normalizeEdge(raw) {
   const src = isPlainObject(raw) ? raw : {};
   const label =
+    typeof src.label === 'boolean' ? String(src.label) :
     typeof src.label === 'string' && EDGE_LABEL_LIST.includes(src.label.trim().toLowerCase())
       ? src.label.trim().toLowerCase()
       : null;
@@ -398,7 +413,7 @@ export function normalizeBlueprint(obj) {
 
   const nodes = rawNodes
     .slice(0, LIMITS.nodes.max)
-    .map((node, i) => normalizeNode(node, i));
+    .map((node, i) => normalizeNode(node, i, !!src.rules));
 
   const edges = rawEdges
     .slice(0, LIMITS.edges.max)
@@ -430,7 +445,7 @@ export function normalizeBlueprint(obj) {
  * @param {string} where préfixe des messages (« Nœud N »)
  * @param {(msg: string) => void} err collecteur d'erreurs
  */
-function validateActions(actions, where, err) {
+function validateActions(actions, where, err, custom) {
   if (!Array.isArray(actions) || actions.length === 0) {
     err(`${where} : champ « actions » manquant ou vide (liste d'au moins une action attendue).`);
     return;
@@ -464,7 +479,7 @@ function validateActions(actions, where, err) {
           `(attendu : ${TARGETS.join(' | ')}).`,
       );
     }
-    if (action.type === 'setGameState' && !GAME_STATES.includes(action.state)) {
+    if (action.type === 'setGameState' && !(custom ? typeof action.state === 'string' && action.state.trim() : GAME_STATES.includes(action.state))) {
       err(
         `${at} : état de partie invalide « ${JSON.stringify(action.state)} » ` +
           `(attendu : ${GAME_STATES.join(' | ')}).`,
@@ -548,6 +563,7 @@ export function validateBlueprint(obj) {
           `(connus : ${NODE_TYPE_LIST.join(', ')}).`,
       );
     }
+    if (node.label != null && typeof node.label !== 'string') err(where + ' — libellé invalide.');
     if (node.type === NODE_TYPES.CONDITION) {
       const cond = node.condition;
       if (!isPlainObject(cond)) {
@@ -563,7 +579,7 @@ export function validateBlueprint(obj) {
         for (const bound of ['min', 'max']) {
           const v = cond[bound];
           if (v === undefined || v === null) continue;
-          if (typeof v !== 'number' || !Number.isFinite(v)) {
+          if (!Number.isInteger(v)) {
             err(`${where} : « condition.${bound} » invalide : ${JSON.stringify(v)} (nombre attendu).`);
           } else if (v < bounds.min || v > bounds.max) {
             err(
@@ -581,7 +597,7 @@ export function validateBlueprint(obj) {
         }
       }
     }
-    if (node.type === NODE_TYPES.ACTION) validateActions(node.actions, where, err);
+    if (node.type === NODE_TYPES.ACTION) validateActions(node.actions, where, err, !!obj.rules);
   });
 
   // --- edges ---
@@ -613,7 +629,7 @@ export function validateBlueprint(obj) {
       err(`${where} : une arête ne peut pas boucler sur le même nœud (« ${edge.from} »).`);
     }
     if (edge.label !== undefined && edge.label !== null) {
-      if (typeof edge.label !== 'string' || !EDGE_LABEL_LIST.includes(edge.label)) {
+      if (!EDGE_LABEL_LIST.includes(String(edge.label))) {
         err(
           `${where} : libellé invalide « ${JSON.stringify(edge.label)} » ` +
             `(attendu : ${EDGE_LABEL_LIST.join(' | ')}).`,
@@ -621,6 +637,11 @@ export function validateBlueprint(obj) {
       }
     }
   });
+
+  if ('rules' in obj && !isPlainObject(obj.rules)) err('Réglages de partie invalides.');
+  if (obj.rules || obj.ui != null || 'variables' in obj || obj.nodes.some(n => n?.type === 'event' || n?.condition?.tests)) {
+    validateMatch(obj, err);
+  }
 
   // --- cohérence du graphe ---
   const starts = obj.nodes.filter((n) => isPlainObject(n) && n.type === NODE_TYPES.START);
@@ -672,3 +693,66 @@ export default {
   validateBlueprint,
   loadBlueprint,
 };
+
+function validateMatch(bp, err) {
+  const r = bp.rules ?? defaults;
+  const integer = (v, min, max = 9999) => Number.isInteger(v) && v >= min && v <= max;
+  if (!integer(r.min, 1, 64) || !integer(r.max, r.min, 64) || !integer(r.fastAt, r.min, r.max))
+    err('Respectez 1 ≤ minimum ≤ seuil rapide ≤ maximum ≤ 64.');
+  if (!integer(r.delay, 0) || !integer(r.fastDelay, 0, r.delay))
+    err('Le délai rapide doit être compris entre 0 et le délai normal (9 999 s maximum).');
+  const states = [r.waiting, r.starting, r.playing, r.finished];
+  if (states.some(s => typeof s !== 'string' || !s.trim()) || new Set(states).size !== 4)
+    err('Les quatre états doivent être renseignés et distincts.');
+  const isValue = value => ['string','boolean'].includes(typeof value) || Number.isFinite(value);
+  const vars = new Set();
+  if ('variables' in bp && !Array.isArray(bp.variables)) err('Liste de variables attendue.');
+  else for (const v of bp.variables ?? []) {
+    if (!v || typeof v.name !== 'string' || !/^[a-zA-Z_]\w*$/.test(v.name) || v.name in METRICS ||
+      vars.has(v.name) || !isValue(v.value))
+      err('Variable invalide, réservée ou en double — ' + v?.name);
+    else vars.add(v.name);
+  }
+  if (bp.ui != null && (typeof bp.ui.file !== 'string' || !bp.ui.file || !Array.isArray(bp.ui.labels) ||
+    bp.ui.labels.some(l => typeof l?.id !== 'string' || !l.id || typeof l.text !== 'string')))
+    err('Référence UI invalide.');
+  const checkVar = name => { if (!vars.has(name)) err('Variable inconnue — ' + name); };
+  for (const n of bp.nodes) {
+    if (!isPlainObject(n)) continue;
+    if (n.position != null && ![n.position.x,n.position.y].every(Number.isFinite)) err('Position invalide — ' + n.id);
+    if (n.type === 'event') {
+      if (typeof n.event !== 'string' || !Object.hasOwn(EVENTS, n.event)) err('Événement inconnu — ' + n.id);
+      const z = n.zone;
+      if (n.event === 'zone' && (typeof z?.name !== 'string' || !z.name || ![z.x,z.y,z.radius].every(Number.isFinite) || z.radius <= 0 || !integer(z.seconds,1)))
+        err('Zone invalide — ' + n.id);
+    }
+    if (n.type === 'condition' && isPlainObject(n.condition)) {
+      const c = n.condition;
+      if (c.metric === 'variable') checkVar(c.variable);
+      if (c.metric === 'state' && (typeof c.state !== 'string' || !c.state)) err('État attendu — ' + n.id);
+      if (c.tests != null && (!Array.isArray(c.tests) || !['all','any'].includes(c.mode) ||
+        c.tests.some(t => !t || typeof t.key !== 'string' || !OPS.includes(t.op) || !(Object.hasOwn(METRICS,t.key) || vars.has(t.key)) || !isValue(t.value))))
+        err('Comparaison invalide — ' + n.id);
+    }
+    if (n.type === 'action' && Array.isArray(n.actions)) for (const a of n.actions) {
+      if (!a) continue;
+      if (ACTION_PARAMS[a.type]?.includes?.('target') && !TARGETS.includes(a.target)) err('Choisissez une cible — ' + n.id);
+      if (ACTION_PARAMS[a.type]?.includes?.('amount') && !integer(a.amount,1)) err('Quantité attendue entre 1 et 9 999 — ' + n.id);
+      if (['setVariable','addVariable'].includes(a.type)) {
+        checkVar(a.variable);
+        if (!isValue(a.value) || (a.type === 'addVariable' && (a.value === '' || !Number.isFinite(Number(a.value))))) err('Valeur invalide — ' + n.id);
+      }
+      if (['showText','hideText'].includes(a.type) && !bp.ui?.labels?.some?.(l => l?.id === a.element))
+        err('Importez un écran et choisissez un Label — ' + n.id);
+      if (typeof a.message === 'string') for (const [,key] of a.message.matchAll(/\{(\w+)\}/g)) {
+        if (!Object.hasOwn(METRICS,key)) checkVar(key);
+      }
+    }
+  }
+  const byId = new Map(bp.nodes.filter(Boolean).map(n => [n.id,n]));
+  for (const e of bp.edges.filter(Boolean)) {
+    const source = byId.get(e.from)?.type;
+    if (source === 'end' || ['start','event'].includes(byId.get(e.to)?.type) ||
+      (source === 'condition') !== (e.label != null)) err('Connexion invalide — ' + e.from + ' → ' + e.to);
+  }
+}

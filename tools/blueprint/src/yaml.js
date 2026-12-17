@@ -259,7 +259,7 @@ export function parse(src) {
 const needsQuote = (s) =>
   s === '' ||
   s === '~' ||
-  s === 'null' ||
+  coerce(s) !== s ||
   s === '-' ||
   /^[ ?:,\[\]{}#&*!|>'"%@`]|^- | $|:$|: | #|[,\[\]{}"\x00-\x1f]/.test(s);
 

@@ -270,8 +270,22 @@ Window:
         if (t === 'Image') div.classList.add('missing'), div.append(el.Image.split('/').pop());
       } });
       if (el.Tint) img.style.filter = `drop-shadow(0 0 0 ${el.Tint})`;
-      div.prepend(img);
-      if (t === 'Button') div.style.background = 'none', div.style.border = 'none';
+      const sliced = Array.isArray(el.Slice) && el.Slice.length === 4;
+      if (sliced) {
+        // 9-slice comme le jeu : coins à leur taille (× zoom de l'écran via le scale du stage), centre étiré.
+        const [l, tp, r, b] = el.Slice.map(v => Math.max(0, +v || 0));
+        Object.assign(div.style, { borderStyle: 'solid', borderWidth: `${tp}px ${r}px ${b}px ${l}px`, borderImage: `url("${imgSrc(el.Image)}") ${tp} ${r} ${b} ${l} fill stretch`, imageRendering: 'pixelated', boxSizing: 'border-box' });
+      }
+      if (t === 'Image' && el.Fill) {
+        // Même rognage que le jeu : seule la part (Value - Min) / (Max - Min) est visible, depuis le côté Fill.
+        const min = +(el.Min ?? 0), max = +(el.Max ?? 100), span = max - min;
+        const cut = (1 - (span ? Math.max(0, Math.min(1, ((+el.Value || 0) - min) / span)) : 1)) * 100;
+        const inset = { Left: `0 ${cut}% 0 0`, Right: `0 0 0 ${cut}%`, Top: `0 0 ${cut}% 0`, Bottom: `${cut}% 0 0 0` }[el.Fill];
+        if (inset) img.style.clipPath = `inset(${inset})`;
+      }
+      if (!sliced) div.prepend(img);
+      if (t === 'Button') div.style.background = 'none';
+      if (t === 'Button' && !sliced) div.style.border = 'none';
     }
     div.onpointerdown = e => {
       e.stopPropagation();
@@ -463,10 +477,12 @@ Window:
     if (kind === 'bool') {
       const def = key === 'Visible' || key === 'Enabled' || key === 'Closable';
       input = h('input', { type: 'checkbox', checked: val ?? def, onchange: e => set(e.target.checked === def ? undefined : e.target.checked) });
-    } else if (kind === 'vec2') {
-      const v = val || [0, 0];
-      const n = i => h('input', { type: 'number', value: v[i], oninput: e => { const c = [...(obj[key] || [0, 0])]; c[i] = +e.target.value || 0; set(c); } });
-      input = h('div', { className: 'row' }, n(0), n(1));
+    } else if (kind === 'vec2' || kind === 'vec4') {
+      const size = kind === 'vec2' ? 2 : 4, zero = Array(size).fill(0), v = val || zero;
+      const n = i => h('input', { type: 'number', value: v[i] ?? 0, oninput: e => { const c = [...(obj[key] || zero)]; c[i] = +e.target.value || 0; set(c); } });
+      input = h('div', { className: 'row' }, ...zero.map((_, i) => n(i)));
+      // Slice : vider les 4 bords = plus de 9-slice.
+      if (kind === 'vec4') input.append(h('button', { type: 'button', className: 'clr', title: 'Retirer', onclick: () => { snapshot(); set(undefined); renderProps(); } }, '×'));
     } else if (kind === 'anchor') {
       // Grille 3×3 : le point d'ancrage dans le parent (et pivot de l'élément).
       input = h('div', { className: 'anchor', tabIndex: 0 }, ...Model.ANCHORS.map(a => h('button', {
@@ -488,7 +504,7 @@ Window:
     input.addEventListener('focusin', snapshot, { once: true });
     const LABELS = { Anchor: 'Ancre', Position: 'Position', Size: 'Taille', Title: 'Titre', Text: 'Texte', Items: 'Choix', Tint: 'Teinte',
       Value: 'Valeur', Checked: 'Coché', ShowValue: 'Afficher valeur', MaxLength: 'Longueur max', Visible: 'Visible', Enabled: 'Actif', Closable: 'Fermable',
-      TileSize: 'Taille tuile', Z: 'Couche (Z)', Image: obj.Type === 'Tilemap' ? 'Tileset' : 'Image' };
+      TileSize: 'Taille tuile', Z: 'Couche (Z)', Fill: 'Remplissage', Slice: '9-slice G H D B', Image: obj.Type === 'Tilemap' ? 'Tileset' : 'Image' };
     return [h('label', { title: key }, LABELS[key] || key), input];
   }
 
@@ -515,7 +531,7 @@ Window:
 
   const PROP_GROUPS = [
     ['Disposition', ['Anchor', 'Position', 'Size']],
-    ['Contenu', ['Title', 'Text', 'Items', 'Image', 'Tint', 'TileSize', 'Value', 'Min', 'Max', 'Checked', 'ShowValue', 'MaxLength']],
+    ['Contenu', ['Title', 'Text', 'Items', 'Image', 'Tint', 'Slice', 'Fill', 'TileSize', 'Value', 'Min', 'Max', 'Checked', 'ShowValue', 'MaxLength']],
     ['Apparence', ['Style', 'Z']],
     ['Code & comportement', ['Id', 'Action', 'Tooltip', 'Visible', 'Enabled', 'Closable']],
   ];
@@ -531,7 +547,7 @@ Window:
         h('span', { className: 'id' }, el.Id ? '#' + el.Id : ''), el.Type === 'Tilemap' ? h('span', { className: 'hint' }, 'layer plein écran') :
         h('button', { type: 'button', className: 'small', title: 'Modifier le design de tous les ' + tk, onclick: () => { themeSel = tk; renderTheme(); showTab('theme'); } }, `Thème ${tk} →`)),
       ...PROP_GROUPS.flatMap(([title, keys]) => {
-        const rows = fields.filter(([k]) => keys.includes(k)).flatMap(([k, kind]) => field(el, k, kind, refresh));
+        const rows = fields.filter(([k]) => keys.includes(k)).flatMap(([k, kind, opts]) => field(el, k, kind, refresh, opts));
         if (title === 'Disposition' && rows.length) rows.unshift(...parentField(el));
         return rows.length ? [section('props:' + title, title, h('div', { className: 'props' }, ...rows))] : [];
       }), compSection(el));

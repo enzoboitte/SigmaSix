@@ -65,9 +65,11 @@ Ancien format toujours lu : une clé racine par élément (`Window:`, ou `MonNom
 | `Text` / `Title`, `Items` | textes ; `Items` pour ToggleGroup, ComboBox, Dropdown |
 | `Value`, `Min`, `Max`, `Checked`, `ShowValue`, `MaxLength` | valeurs des contrôles |
 | `Action` | déclenchée au clic ou au changement de valeur (`on()` / `triggered()`) |
-| `Id` | accès par `find()`, `value()`, `text()`, `set_value()`, `set_text()`, `set_visible()` |
+| `Id` | accès par `find()`, `value()`, `text()`, `set_value()`, `set_text()`, `set_visible()`, `set_image()` (change la texture, chargée une fois) |
 | `Style` | style nommé (hérité par les enfants d'un conteneur) |
 | `Image`, `Tint` | texture relative au `.yml` (Image, ou Button skinné) |
+| `Fill` | Image en **barre** : `Left Right Top Bottom` = côté d'où l'image se remplit ; seule la part `(Value - Min) / (Max - Min)` est dessinée (vie, rechargement...) |
+| `Slice` | 9-slice `[gauche, haut, droite, bas]` en pixels de l'image (Image ou Button skinné) : coins gardés, bords et centre étirés ; pour les panneaux et boutons redimensionnables |
 | `TileSize`, `Tiles` | Tilemap = **layer plein écran** (ignore `Anchor`, `Position`, `Size`) : `Image` = tileset découpé en tuiles de `TileSize` px, `Tiles` = une ligne par rangée d'indices de tuiles (ordre de lecture du tileset), `.` = case vide. Les cases gardent leur taille (× échelle de l'UI) depuis le coin haut-gauche : un écran plus grand en montre plus, un plus petit les rogne. À placer en premier dans `Elements` pour être derrière l'interface |
 | `Z` | ordre de dessin entre frères (défaut 0, tri stable : à `Z` égal, ordre du fichier) ; plus grand = au-dessus. `draw_world_layers(origin, scale, range)` ne dessine que les éléments de premier niveau dont `Z` est dans `range`, pour intercaler la carte avec les dessins du jeu |
 | `Tooltip`, `Visible`, `Enabled`, `Closable` | divers |

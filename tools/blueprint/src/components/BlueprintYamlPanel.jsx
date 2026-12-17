@@ -103,7 +103,7 @@ export default function BlueprintYamlPanel({
       const errors = validateBlueprint(obj);
       setValidationErrors(errors);
       if (typeof onErrorsChange === 'function') onErrorsChange(errors);
-      return obj;
+      return errors.length ? null : obj;
     },
     [onErrorsChange],
   );
@@ -261,7 +261,7 @@ export default function BlueprintYamlPanel({
           type="button"
           className="btn btn-sm btn-primary"
           onClick={handleDownload}
-          disabled={disabled}
+          disabled={disabled || errors.length > 0}
           title="Télécharger le fichier .yml"
         >
           Télécharger le .yml

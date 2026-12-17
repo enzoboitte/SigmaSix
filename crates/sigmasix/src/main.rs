@@ -4,6 +4,8 @@ mod components;
 mod core;
 #[allow(dead_code)]
 mod ecs;
+
+mod menu;
 #[allow(dead_code)]
 mod net;
 #[allow(dead_code)]
@@ -26,6 +28,7 @@ use crate::components::{
     Sprite, Tag, Transform2D, Wall, Weapon,
 };
 use crate::core::config_file::{ConfigFile, SigmaConfig};
+use crate::core::keybinds;
 use crate::core::system::System;
 use crate::ecs::systems::blood_vignette::BloodVignetteSystem;
 use crate::ecs::systems::collision::CollisionSystem;
@@ -35,6 +38,7 @@ use crate::ecs::systems::fog_of_war::FogOfWarSystem;
 use crate::ecs::systems::follow::FollowSystem;
 use crate::ecs::systems::interpolation::InterpolationSystem;
 use crate::ecs::systems::physics::PhysicsSystem;
+use crate::ecs::systems::player::inventory::InventorySystem;
 use crate::ecs::systems::player::player_control::PlayerControlSystem;
 use crate::ecs::systems::player::player_ui::PlayerUISystem;
 use crate::ecs::systems::player_under_tree::PlayerUnderTree;
@@ -42,6 +46,7 @@ use crate::ecs::systems::projectile::ProjectileSystem;
 use crate::ecs::systems::projectile_hit::ProjectileHitSystem;
 use crate::ecs::systems::render::RenderSystem;
 use crate::ecs::systems::wall_shadow::WallShadowSystem;
+use crate::menu::{Choice, Menu};
 use crate::net::{Client, EcsAdapter, Local, NetBackend, Role, Server, DEFAULT_PORT};
 use crate::prefabs::{make_camera, make_enemy, make_player, make_wall};
 use crate::render::layers;
@@ -157,7 +162,7 @@ fn update_loop<B: NetBackend>(
     net.begin_frame(reg);
 
     // Input
-    if net.renders() && unsafe { ffi::IsKeyPressed(ffi::KeyboardKey::KEY_P as i32) }
+    if net.renders() && unsafe { ffi::IsKeyPressed(keybinds::physical_key(ffi::KeyboardKey::KEY_P as i32)) }
     { pause.visible = !pause.visible; }
 
     let dt = if pause.visible
@@ -203,7 +208,17 @@ fn update_loop<B: NetBackend>(
     draw_frame(reg, camera, s, pause, map, cfg);
 }
 
-/// `game` (solo) | `game host [port]` | `game join <ip> [port]`
+/// How a game ended.
+#[derive(PartialEq)]
+enum End
+{
+    /// Pause menu "Quit", lost connection: back to the main menu.
+    Menu,
+    /// Window closed.
+    Exit,
+}
+
+/// `game` (menu) | `game solo` | `game host [port]` | `game join <ip> [port]`
 fn main()
 {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -212,15 +227,46 @@ fn main()
             .map(|p| p.parse().expect("invalid port"))
             .unwrap_or(DEFAULT_PORT)
     };
+    let config = ConfigFile::new("assets/config.yml");
+    let cfg    = &config.data;
     match args.first().map(String::as_str)
     {
-        None | Some("solo") => run(Local),
-        Some("host") => run(Server::new(port(1))),
+        None =>
+        {
+            open_window(cfg, true);
+            let mut menu = Menu::boot();
+            loop
+            {
+                let end = match menu.run()
+                {
+                    Choice::Campaign => play(Local, cfg),
+                    Choice::Join(endpoint) => play(Client::new(endpoint), cfg),
+                    Choice::Quit => break,
+                };
+                if end == End::Exit
+                { break; }
+                // The pause menu's `Theme:` changed the global look: put the menus' back.
+                load_styles();
+            }
+        }
+        Some("solo") =>
+        {
+            open_window(cfg, true);
+            menu::load_settings();
+            play(Local, cfg);
+        }
+        Some("host") =>
+        {
+            open_window(cfg, false);
+            play(Server::new(port(1)), cfg);
+        }
         Some("join") =>
         {
             let ip       = args.get(1).map_or("127.0.0.1", String::as_str);
             let endpoint = nbnetv2::Endpoint::from_ipv4(ip, port(2)).expect("invalid IPv4 address");
-            run(Client::new(endpoint))
+            open_window(cfg, true);
+            menu::load_settings();
+            play(Client::new(endpoint), cfg);
         }
         Some(other) =>
         {
@@ -230,31 +276,41 @@ fn main()
             std::process::exit(2);
         }
     }
+    unsafe {
+        ffi::CloseAudioDevice();
+        ffi::CloseWindow();
+    }
 }
 
-fn run<B: NetBackend>(backend: B)
+fn load_styles()
 {
-    let mut net = EcsAdapter::new(backend);
+    if let Err(e) = sigma_ui::load_styles("assets/ui/styles.yml")
+    { eprintln!("UI styles: {e}"); }
+}
 
-    // ── 1. Configuration ────────────────────────────────────────────────────
-    let config = ConfigFile::new("assets/config.yml");
-    let cfg    = &config.data;
-
+fn open_window(cfg: &SigmaConfig, renders: bool)
+{
     let title = CString::new(cfg.window.title.clone()).unwrap_or_default();
     unsafe {
         // The server keeps a (hidden) window: shaders and raylib timing need a GL context.
-        if !net.renders()
+        if !renders
         { ffi::SetConfigFlags(ffi::ConfigFlags::FLAG_WINDOW_HIDDEN as u32); }
         ffi::InitWindow(cfg.window.width, cfg.window.height, title.as_ptr());
-        ffi::SetTargetFPS(cfg.window.fps);
+        // Esc goes back in the menus (and can be a bound key): it must not close the game.
+        ffi::SetExitKey(0);
+        ffi::SetTargetFPS(60);
         ffi::InitAudioDevice();
         ffi::SetMasterVolume(cfg.audio.volume as f32 / 100.0);
         ffi::SetTraceLogLevel(ffi::TraceLogLevel::LOG_ALL as i32);
     }
+    load_styles();
+}
+
+fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
+{
+    let mut net = EcsAdapter::new(backend);
 
     // ── 2. UI ───────────────────────────────────────────────────────────────
-    if let Err(e) = sigma_ui::load_styles("assets/ui/styles.yml")
-    { eprintln!("UI styles: {e}"); }
     let mut pause = Screen::new("assets/ui/pause_menu.yml");
     pause.set_value("volume", cfg.audio.volume as f32);
     pause.visible = false;
@@ -302,7 +358,7 @@ fn run<B: NetBackend>(backend: B)
     if let Err(e) = net.start(&mut reg)
     {
         eprintln!("[net] {e}");
-        std::process::exit(1);
+        return End::Menu;
     }
 
     // The world is built where it's simulated; clients receive it.
@@ -332,6 +388,10 @@ fn run<B: NetBackend>(backend: B)
     player_control.borrow_mut().camera = Some(camera.clone());
 
     let systems: SystemList = vec![
+        (
+            Simulation,
+            Rc::new(RefCell::new(InventorySystem::default())),
+        ),
         (Simulation, player_control),
         (
             Simulation,
@@ -354,7 +414,7 @@ fn run<B: NetBackend>(backend: B)
         (Presentation, Rc::new(RefCell::new(RenderSystem::default()))),
         (
             Presentation,
-            Rc::new(RefCell::new(PlayerUISystem::default())),
+            Rc::new(RefCell::new(PlayerUISystem::new("assets/ui/hud.yml"))),
         ),
         (Presentation, Rc::new(RefCell::new(EnemySystem::default()))),
         (
@@ -390,10 +450,12 @@ fn run<B: NetBackend>(backend: B)
     let step    = 1.0_f32 / 50.0;
     let mut acc = 0.0_f32;
 
-    unsafe { ffi::SetTargetFPS(60) };
-
-    while !unsafe { ffi::WindowShouldClose() } && !quit.get()
+    let end = loop
     {
+        if unsafe { ffi::WindowShouldClose() }
+        { break End::Exit; }
+        if quit.get() || net.lost()
+        { break End::Menu; }
         update_loop(
             &mut reg,
             &mut net,
@@ -409,15 +471,12 @@ fn run<B: NetBackend>(backend: B)
         );
         if resume.take()
         { pause.visible = false; }
-    }
+    };
 
     // ── 7. Cleanup ──────────────────────────────────────────────────────────
     // Free GPU resources (shaders, UI textures) while the GL context is alive.
     drop(s);
     drop(pause);
     drop(map);
-    unsafe {
-        ffi::CloseAudioDevice();
-        ffi::CloseWindow();
-    }
+    end
 }

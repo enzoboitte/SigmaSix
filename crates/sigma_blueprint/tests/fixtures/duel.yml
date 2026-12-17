@@ -1,0 +1,112 @@
+version: 1
+name: Battle royale
+rules:
+  min: 2
+  max: 2
+  delay: 30
+  fastAt: 2
+  fastDelay: 0
+  waiting: waiting
+  starting: starting
+  playing: playing
+  finished: finished
+variables:
+  - name: bonus
+    value: 0
+nodes:
+  - id: start
+    type: start
+    label: Début de partie
+    position:
+      x: 0
+      y: 0
+  - id: welcome
+    type: action
+    label: Annonce
+    actions:
+      - type: broadcastMessage
+        message: "En jeu · {players} joueurs"
+      - type: showText
+        element: status
+        message: ""
+        target: all
+    position:
+      x: 295
+      y: 0
+  - id: kill
+    type: event
+    event: kill
+    label: Joueur éliminé
+    position:
+      x: 0
+      y: 185
+  - id: streak
+    type: condition
+    label: Trois éliminations ?
+    condition:
+      metric: kills
+      min: 3
+      max: 3
+    position:
+      x: 295
+      y: 185
+  - id: reward
+    type: action
+    label: Prime
+    actions:
+      - type: addScore
+        target: actor
+        amount: 10
+      - type: addVariable
+        variable: bonus
+        value: 1
+      - type: broadcastMessage
+        message: "{player} · +10 points"
+    position:
+      x: 590
+      y: 185
+  - id: survivor
+    type: event
+    event: survivor
+    label: Dernier en vie
+    position:
+      x: 0
+      y: 390
+  - id: win
+    type: action
+    label: Victoire
+    actions:
+      - type: declareWinner
+        target: actor
+      - type: broadcastMessage
+        message: "{winner} remporte la partie !"
+    position:
+      x: 295
+      y: 390
+  - id: end
+    type: end
+    label: Fin de partie
+    position:
+      x: 590
+      y: 390
+edges:
+  - from: start
+    to: welcome
+    label: ~
+  - from: kill
+    to: streak
+    label: ~
+  - from: streak
+    to: reward
+    label: "true"
+  - from: survivor
+    to: win
+    label: ~
+  - from: win
+    to: end
+    label: ~
+ui:
+  file: match.yml
+  labels:
+    - id: status
+      text: "{player} · {players}"

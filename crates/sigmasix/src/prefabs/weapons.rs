@@ -16,6 +16,7 @@ pub fn weapon_profile(ammo_type: AmmoType) -> (Weapon, Magazine)
                 range: 600.0,
                 fire_rate: 4.0,
                 burst_delay: 0.25,
+                reload_time: 1.0,
                 burst_size: 1,
                 ..Weapon::default()
             },
@@ -30,20 +31,27 @@ pub fn weapon_profile(ammo_type: AmmoType) -> (Weapon, Magazine)
                 range: 800.0,
                 fire_rate: 15.0,
                 burst_delay: 0.2,
+                reload_time: 2.0,
                 burst_size: 4,
                 ..Weapon::default()
             },
             30,
         ),
-        // shortcut: a single heavy slug, not a spread of pellets; add pellets when projectiles support it.
+        // 8 small pellets over a 30° cone, 6 damage each.
         AmmoType::Shotgun => (
             Weapon
             {
                 ammo_type,
-                damage: 35,
+                damage: 6,
+                pellets: 8,
+                spread: 30.0,
+                projectile_size: 4.0,
                 range: 300.0,
                 fire_rate: 1.0,
                 burst_delay: 0.9,
+                // Per shell: a full reload of 6 takes 3 s.
+                reload_time: 0.5,
+                reload_per_round: true,
                 burst_size: 1,
                 ..Weapon::default()
             },
@@ -53,7 +61,8 @@ pub fn weapon_profile(ammo_type: AmmoType) -> (Weapon, Magazine)
     let magazine = Magazine
     {
         current: capacity,
-        max:     capacity,
+        max: capacity,
+        reloading: false,
     };
     (weapon, magazine)
 }

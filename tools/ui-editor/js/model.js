@@ -5,6 +5,7 @@ const Model = (() => {
   const SLIDERS = ['Slider', 'SliderBar', 'ProgressBar'];
   const LISTS = ['ToggleGroup', 'ComboBox', 'Dropdown'];
   const NUMBERS = ['ValueBox', 'Spinner', ...SLIDERS];
+  const FILLS = ['', 'Left', 'Right', 'Top', 'Bottom'];
   const ACTIONS = ['Window', 'Button', 'LabelButton', 'Toggle', 'CheckBox', 'TextBox', 'Image', ...LISTS, ...NUMBERS];
 
   const TYPES = {
@@ -76,7 +77,9 @@ const Model = (() => {
     if (NUMBERS.includes(type)) f.push(['Value', 'number'], ['Min', 'number'], ['Max', 'number']);
     if (SLIDERS.includes(type)) f.push(['ShowValue', 'bool']);
     if (type === 'TextBox') f.push(['MaxLength', 'number']);
-    if (type === 'Image' || type === 'Button') f.push(['Image', 'image'], ['Tint', 'color']);
+    if (type === 'Image' || type === 'Button') f.push(['Image', 'image'], ['Tint', 'color'], ['Slice', 'vec4']);
+    // Fill : barre faite d'une image, rognée depuis ce côté selon Value entre Min et Max.
+    if (type === 'Image') f.push(['Fill', 'select', FILLS], ['Value', 'number'], ['Min', 'number'], ['Max', 'number']);
     if (ACTIONS.includes(type)) f.push(['Action', 'text']);
     f.push(['Style', 'style'], ['Z', 'number'], ['Tooltip', 'text'], ['Visible', 'bool'], ['Enabled', 'bool']);
     return f;
@@ -111,6 +114,7 @@ const Model = (() => {
       if (k === 'Type') continue;
       if (k === 'Children') el.Children = (v || []).map(c => fromNode(c || {}, ''));
       else if (k === 'Position' || k === 'Size' || k === 'TileSize' || k === 'Grid') el[k] = vec(v);
+      else if (k === 'Slice') el[k] = Array.isArray(v) ? v.slice(0, 4).map(x => +x || 0) : undefined;
       else if (k === 'Tiles') el.Tiles = parseTiles(v);
       else if (k === 'Components') el.Components = compValues(v);
       else if (['Value', 'Min', 'Max', 'MaxLength', 'Z'].includes(k)) el[k] = num(v);

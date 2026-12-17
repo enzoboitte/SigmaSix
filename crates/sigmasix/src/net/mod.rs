@@ -98,6 +98,9 @@ pub trait NetBackend
     /// After the updates: send state.
     fn end_frame(&mut self, _cfg: &NetConfig, _reg: &mut Registry) -> io::Result<()>
     { Ok(()) }
+    /// The connection is gone for good (client: server unreachable or closed).
+    fn lost(&self) -> bool
+    { false }
 }
 
 pub struct EcsAdapter<B: NetBackend>
@@ -170,6 +173,9 @@ impl<B: NetBackend> EcsAdapter<B>
 
     pub fn renders(&self) -> bool
     { self.backend.renders() }
+
+    pub fn lost(&self) -> bool
+    { self.backend.lost() }
 
     pub fn runs(&self, role: Role) -> bool
     {
@@ -326,6 +332,7 @@ pub struct Client
     server:  Endpoint,
     net:     Option<(ClientEcsAdapter, EcsRegistryReplicationClient)>,
     capture: InputCapture,
+    lost:    bool,
 }
 
 impl Client
@@ -337,6 +344,7 @@ impl Client
             server,
             net: None,
             capture: InputCapture::default(),
+            lost: false,
         }
     }
 }
@@ -348,6 +356,9 @@ impl NetBackend for Client
 
     fn renders(&self) -> bool
     { true }
+
+    fn lost(&self) -> bool
+    { self.lost }
 
     fn start(&mut self, cfg: &NetConfig, reg: &mut Registry) -> io::Result<()>
     {
@@ -377,13 +388,27 @@ impl NetBackend for Client
             match event.event_type
             {
                 EventType::Connected => println!("[net] connected as peer {}", client.peer_id()),
-                EventType::Disconnected => println!("[net] disconnected from server"),
+                EventType::Disconnected =>
+                {
+                    println!("[net] disconnected from server");
+                    self.lost = true;
+                }
                 EventType::Message =>
                 {}
             }
         }
         tag_local_player(reg, client.connected().then(|| client.peer_id()));
         Ok(())
+    }
+}
+
+// Back to the menu: tell the server right away instead of letting it time out.
+impl Drop for Client
+{
+    fn drop(&mut self)
+    {
+        if let Some((client, _)) = &mut self.net
+        { let _ = client.disconnect(); }
     }
 }
 

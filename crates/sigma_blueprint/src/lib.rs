@@ -1,0 +1,819 @@
+//! Authoritative Blueprint interpreter. See the crate README for installation.
+mod graph;
+mod server;
+use graph::invalid;
+pub use graph::{Blueprint, Rules};
+use rand::seq::SliceRandom;
+pub use server::{hit, Bindings};
+pub use sigma_ecs::{Entity, Registry};
+use sigma_yaml::Node;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io,
+    sync::Arc,
+    time::Duration,
+};
+
+/// Server-owned input/output on each participating ECS entity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Player
+{
+    pub name:       String,
+    pub health:     i32,
+    pub max_health: i32,
+    pub position:   Option<(f32, f32)>,
+}
+impl Default for Player
+{
+    fn default() -> Self
+    {
+        Self {
+            name:       String::new(),
+            health:     100,
+            max_health: 100,
+            position:   None,
+        }
+    }
+}
+
+/// Optional one-shot component on a victim. Consumed on the next update.
+#[derive(Clone, Copy, Debug)]
+pub struct Damage
+{
+    pub attacker: Option<Entity>,
+    pub amount:   i32,
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct Stats
+{
+    pub kills:  u64,
+    pub deaths: u64,
+    pub score:  u64,
+    pub items:  BTreeMap<String, u64>,
+    /// Resolved label values, indexed by UI Editor Id.
+    pub hud:    BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct State
+{
+    pub phase:      String,
+    pub remaining:  u64,
+    pub round_time: u64,
+    pub days:       u64,
+    pub winner:     String,
+    pub variables:  BTreeMap<String, String>,
+}
+
+#[derive(Default)]
+struct Member
+{
+    player: Player,
+    stats:  Stats,
+    labels: BTreeMap<String, String>,
+    zones:  BTreeMap<usize, Duration>,
+}
+#[derive(Default, Clone, Copy)]
+struct Context
+{
+    actor:  Option<Entity>,
+    victim: Option<Entity>,
+}
+struct Job
+{
+    node:  usize,
+    ctx:   Context,
+    index: usize,
+    due:   Duration,
+}
+
+/// Deterministic clock for a single match. Server installation drives this automatically.
+pub struct Game
+{
+    graph:       Arc<Blueprint>,
+    state:       State,
+    players:     BTreeMap<Entity, Member>,
+    last_killer: Option<Entity>,
+    jobs:        VecDeque<Job>,
+    now:         Duration,
+    next_second: Duration,
+    messages:    Vec<String>,
+    serial:      u64,
+    departing:   Option<(Entity, Member)>,
+}
+impl Blueprint
+{
+    pub fn start(self) -> Game
+    {
+        let state = State {
+            phase:      self.rules.waiting.clone(),
+            remaining:  0,
+            round_time: 0,
+            days:       1,
+            winner:     String::new(),
+            variables:  self.vars.clone(),
+        };
+        Game {
+            graph: Arc::new(self),
+            state,
+            players: BTreeMap::new(),
+            last_killer: None,
+            jobs: VecDeque::new(),
+            now: Duration::ZERO,
+            next_second: Duration::from_secs(1),
+            messages: vec![],
+            serial: 0,
+            departing: None,
+        }
+    }
+}
+impl Game
+{
+    pub fn state(&self) -> &State
+    {
+        &self.state
+    }
+    pub fn messages(&self) -> &[String]
+    {
+        &self.messages
+    }
+    pub fn active(&self) -> bool
+    {
+        let r = &self.graph.rules;
+        ![&r.waiting, &r.starting, &r.finished].contains(&&self.state.phase)
+    }
+    fn alive(&self) -> impl Iterator<Item = Entity> + '_
+    {
+        self.players
+            .iter()
+            .filter(|(_, m)| m.player.health > 0)
+            .map(|(&id, _)| id)
+    }
+    fn schedule(&mut self, job: Job) -> io::Result<()>
+    {
+        if self.jobs.len() >= 1000
+        {
+            return Err(invalid("too many pending Blueprint branches"));
+        }
+        self.jobs.push_back(job);
+        Ok(())
+    }
+    fn emit(&mut self, event: &str, actor: Option<Entity>, victim: Option<Entity>)
+        -> io::Result<()>
+    {
+        let graph = Arc::clone(&self.graph);
+        for &node in graph.events.get(event).into_iter().flatten()
+        {
+            self.schedule(Job {
+                node,
+                ctx: Context { actor, victim },
+                index: 0,
+                due: self.now,
+            })?;
+        }
+        Ok(())
+    }
+    fn transition(&mut self, phase: &str) -> io::Result<()>
+    {
+        if self.state.phase == phase
+        {
+            return Ok(());
+        }
+        let active = self.active();
+        self.state.phase = phase.into();
+        if self.active() != active || phase == self.graph.rules.starting
+        {
+            self.next_second = self.now + Duration::from_secs(1);
+        }
+        if phase != self.graph.rules.starting
+        {
+            self.state.remaining = 0;
+        }
+        self.emit("state", None, None)
+    }
+    fn lobby(&mut self) -> io::Result<()>
+    {
+        let graph = Arc::clone(&self.graph);
+        let r = &graph.rules;
+        if self.active() || self.state.phase == r.finished
+        {
+            return Ok(());
+        }
+        if self.players.len() < r.min
+        {
+            return self.transition(&r.waiting);
+        }
+        let starting = self.state.phase == r.starting;
+        if !starting
+        {
+            self.state.remaining = r.delay;
+        }
+        if self.players.len() >= r.fast_at
+        {
+            self.state.remaining = self.state.remaining.min(r.fast_delay);
+        }
+        if self.state.remaining == 0
+        {
+            self.transition(&r.playing)?;
+            self.emit("start", None, None)?;
+        }
+        else if !starting
+        {
+            self.transition(&r.starting)?;
+            self.emit("countdown", None, None)?;
+        }
+        Ok(())
+    }
+    fn survivor(&mut self, before: usize) -> io::Result<()>
+    {
+        if self.active() && before > 1 && self.alive().count() == 1
+        {
+            let last = self.alive().next();
+            self.emit("survivor", last, None)?;
+        }
+        Ok(())
+    }
+    fn damage(&mut self, id: Entity, hit: Damage) -> io::Result<()>
+    {
+        if !self.active() || hit.amount <= 0
+        {
+            return Ok(());
+        }
+        let before = self.alive().count();
+        let Some(m) = self.players.get_mut(&id)
+        else
+        {
+            return Ok(());
+        };
+        if m.player.health <= 0
+        {
+            return Ok(());
+        }
+        m.player.health = (m.player.health - hit.amount).max(0);
+        if m.player.health > 0
+        {
+            return Ok(());
+        }
+        m.zones.clear();
+        m.stats.deaths += 1;
+        if let Some(k) = hit.attacker.filter(|&k| k != id)
+        {
+            if let Some(killer) = self.players.get_mut(&k)
+            {
+                killer.stats.kills += 1;
+                self.last_killer = Some(k);
+                self.emit("kill", Some(k), Some(id))?;
+            }
+        }
+        self.emit("death", Some(id), Some(id))?;
+        self.survivor(before)
+    }
+    fn value(&self, k: &str, id: Option<Entity>) -> Option<String>
+    {
+        let p = id.and_then(|id| {
+            self.players.get(&id).or_else(|| {
+                self.departing
+                    .as_ref()
+                    .filter(|(e, _)| *e == id)
+                    .map(|(_, m)| m)
+            })
+        });
+        let s = &self.state;
+        Some(match k
+        {
+            "player" => p.map(|m| m.player.name.clone()).unwrap_or_default(),
+            "kills" => p.map_or(0, |m| m.stats.kills).to_string(),
+            "score" => p.map_or(0, |m| m.stats.score).to_string(),
+            "deaths" => p.map_or(0, |m| m.stats.deaths).to_string(),
+            "players" => self.players.len().to_string(),
+            "playersAlive" => self.alive().count().to_string(),
+            "state" => s.phase.clone(),
+            "winner" => s.winner.clone(),
+            "days" => s.days.to_string(),
+            "roundTime" => s.round_time.to_string(),
+            "remaining" => s.remaining.to_string(),
+            _ => s.variables.get(k)?.clone(),
+        })
+    }
+    fn format(&self, src: &str, id: Option<Entity>) -> String
+    {
+        let mut out = String::new();
+        let mut rest = src;
+        while let Some((head, tail)) = rest.split_once('{')
+        {
+            let Some((key, next)) = tail.split_once('}')
+            else
+            {
+                break;
+            };
+            out.push_str(head);
+            if let Some(v) = self.value(key, id)
+            {
+                out.push_str(&v)
+            }
+            else
+            {
+                out.push('{');
+                out.push_str(key);
+                out.push('}')
+            }
+            rest = next;
+        }
+        out.push_str(rest);
+        out
+    }
+    fn condition(&self, c: &Node, id: Option<Entity>) -> bool
+    {
+        let metric = c["metric"].raw();
+        let key = if metric == "variable"
+        {
+            c["variable"].raw()
+        }
+        else
+        {
+            metric
+        };
+        let val = self.value(key, id).unwrap_or_default();
+        let primary = if metric == "state"
+        {
+            val == c["state"].raw()
+        }
+        else if c["min"].is_null() && c["max"].is_null()
+        {
+            true
+        }
+        else
+        {
+            val.parse::<f64>().is_ok_and(|v| {
+                v >= c["min"].as_double_or(f64::NEG_INFINITY)
+                    && v <= c["max"].as_double_or(f64::INFINITY)
+            })
+        };
+        let mut tests = c["tests"].items().iter().map(|t| {
+            let a = self.value(t["key"].raw(), id).unwrap_or_default();
+            let b = self.format(t["value"].raw(), id);
+            let op = t["op"].raw();
+            if op == "="
+            {
+                return a == b;
+            }
+            if op == "≠"
+            {
+                return a != b;
+            }
+            let (Ok(x), Ok(y)) = (a.parse::<f64>(), b.parse::<f64>())
+            else
+            {
+                return false;
+            };
+            match op
+            {
+                "≥" => x >= y,
+                "≤" => x <= y,
+                ">" => x > y,
+                "<" => x < y,
+                _ => false,
+            }
+        });
+        if c["mode"].raw() == "any"
+        {
+            primary || tests.any(|v| v)
+        }
+        else
+        {
+            primary && tests.all(|v| v)
+        }
+    }
+    fn targets(&self, a: &Node, ctx: Context) -> Vec<Entity>
+    {
+        let single = match a["target"].raw()
+        {
+            "actor" => ctx.actor,
+            "victim" => ctx.victim,
+            "lastKiller" => self.last_killer,
+            "leader" => self
+                .players
+                .iter()
+                .rev()
+                .max_by_key(|(_, p)| p.stats.score)
+                .map(|(&id, _)| id),
+            "alive" => return self.alive().collect(),
+            "dead" =>
+            {
+                return self
+                    .players
+                    .iter()
+                    .filter(|(_, m)| m.player.health == 0)
+                    .map(|(&id, _)| id)
+                    .collect()
+            }
+            "all" => return self.players.keys().copied().collect(),
+            "random" =>
+            {
+                let mut ids: Vec<_> = self.players.keys().copied().collect();
+                ids.shuffle(&mut rand::thread_rng());
+                ids.truncate(match a["type"].raw()
+                {
+                    "killPlayer" | "eliminatePlayer" | "revivePlayer" =>
+                    {
+                        a["amount"].as_int() as usize
+                    }
+                    _ => 1,
+                });
+                return ids;
+            }
+            _ => None,
+        };
+        single
+            .filter(|k| self.players.contains_key(k))
+            .into_iter()
+            .collect()
+    }
+    fn action(&mut self, a: &Node, ctx: Context) -> io::Result<()>
+    {
+        let kind = a["type"].raw();
+        let amount = a["amount"].as_int() as u64;
+        match kind
+        {
+            "broadcastMessage" => self
+                .messages
+                .push(self.format(a["message"].raw(), ctx.actor)),
+            "setVariable" | "addVariable" =>
+            {
+                let key = a["variable"].raw();
+                let val = self
+                    .state
+                    .variables
+                    .get_mut(key)
+                    .expect("validated variable");
+                if kind == "setVariable"
+                {
+                    *val = a["value"].as_string();
+                }
+                else
+                {
+                    let sum = val
+                        .parse::<f64>()
+                        .map_err(|_| invalid(format!("non-numeric variable {key}")))?
+                        + a["value"].as_double();
+                    if !sum.is_finite()
+                    {
+                        return Err(invalid("variable overflow"));
+                    }
+                    *val = sum.to_string();
+                }
+            }
+            "advanceDay" => self.state.days += amount,
+            "setGameState" => self.transition(a["state"].raw())?,
+            "declareWinner" =>
+            {
+                self.state.winner = self
+                    .targets(a, ctx)
+                    .iter()
+                    .map(|id| self.players[id].player.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+            _ =>
+            {
+                for id in self.targets(a, ctx)
+                {
+                    let p = self.players.get_mut(&id).unwrap();
+                    match kind
+                    {
+                        "killPlayer" | "eliminatePlayer" | "damagePlayer" => self.damage(
+                            id,
+                            Damage {
+                                attacker: ctx.actor,
+                                amount:   if kind == "damagePlayer"
+                                {
+                                    amount as i32
+                                }
+                                else
+                                {
+                                    i32::MAX
+                                },
+                            },
+                        )?,
+                        "revivePlayer" => p.player.health = p.player.max_health,
+                        "healPlayer" =>
+                        {
+                            if p.player.health > 0
+                            {
+                                p.player.health = p
+                                    .player
+                                    .health
+                                    .saturating_add(amount as i32)
+                                    .min(p.player.max_health)
+                            }
+                        }
+                        "addScore" => p.stats.score += amount,
+                        "giveItem" | "removeItem" =>
+                        {
+                            let v = p.stats.items.entry(a["item"].as_string()).or_default();
+                            *v = if kind == "giveItem"
+                            {
+                                *v + amount
+                            }
+                            else
+                            {
+                                v.saturating_sub(amount)
+                            };
+                        }
+                        "showText" =>
+                        {
+                            let key = a["element"].raw();
+                            let msg = a["message"].raw();
+                            p.labels.insert(
+                                key.into(),
+                                if msg.is_empty()
+                                {
+                                    self.graph.labels[key].clone()
+                                }
+                                else
+                                {
+                                    msg.into()
+                                },
+                            );
+                        }
+                        "hideText" =>
+                        {
+                            p.labels.remove(a["element"].raw());
+                        }
+                        _ => unreachable!("validated action"),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    fn run(&mut self) -> io::Result<()>
+    {
+        let graph = Arc::clone(&self.graph);
+        let mut budget = 500;
+        'jobs: while let Some(i) = self.jobs.iter().position(|j| j.due <= self.now)
+        {
+            if budget == 0
+            {
+                return Err(invalid("Blueprint loop: more than 500 steps"));
+            }
+            budget -= 1;
+            let job = self.jobs.remove(i).unwrap();
+            let n = &graph.nodes[job.node];
+            let mut branch = None;
+            match n["type"].raw()
+            {
+                "end" =>
+                {
+                    self.transition(&graph.rules.finished)?;
+                    self.jobs
+                        .retain(|j| graph.nodes[j.node]["event"].raw() == "state");
+                    continue;
+                }
+                "condition" => branch = Some(self.condition(&n["condition"], job.ctx.actor)),
+                "action" =>
+                {
+                    for (j, a) in n["actions"].items().iter().enumerate().skip(job.index)
+                    {
+                        if a["type"].raw() == "wait"
+                        {
+                            self.schedule(Job {
+                                index: j + 1,
+                                due: self.now + Duration::from_secs(a["amount"].as_int() as u64),
+                                ..job
+                            })?;
+                            continue 'jobs;
+                        }
+                        self.action(a, job.ctx)?;
+                    }
+                }
+                _ => (),
+            }
+            for &(label, node) in &graph.edges[job.node]
+            {
+                if label == branch
+                {
+                    self.schedule(Job {
+                        node,
+                        ctx: job.ctx,
+                        due: self.now,
+                        index: 0,
+                    })?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn sync(&mut self, reg: &mut Registry) -> io::Result<()>
+    {
+        let mut ids = reg.entities_with::<Player>();
+        ids.sort_unstable();
+        if ids.len() > self.graph.rules.max
+        {
+            return Err(invalid("player capacity exceeded"));
+        }
+        let gone: Vec<_> = self
+            .players
+            .keys()
+            .filter(|id| ids.binary_search(id).is_err())
+            .copied()
+            .collect();
+        for id in gone
+        {
+            let before = self.alive().count();
+            self.departing = self.players.remove(&id).map(|m| (id, m));
+            reg.remove::<Stats>(id);
+            if self.state.phase == self.graph.rules.finished
+            {
+                self.departing = None;
+                continue;
+            }
+            self.emit("leave", Some(id), None)?;
+            self.survivor(before)?;
+            self.lobby()?;
+            self.run()?;
+            self.departing = None;
+        }
+        for id in ids
+        {
+            let mut input = reg.get_untracked::<Player>(id).clone();
+            input.max_health = input.max_health.max(1);
+            input.health = input.health.clamp(0, input.max_health);
+            let hit = if reg.has::<Damage>(id)
+            {
+                reg.remove::<Damage>(id)
+            }
+            else
+            {
+                None
+            };
+            if let Some(p) = self.players.get_mut(&id)
+            {
+                let lethal = input.health == 0 && p.player.health > 0;
+                if lethal || p.player.health == 0
+                {
+                    input.health = p.player.health;
+                }
+                p.player = input;
+                if lethal
+                {
+                    self.damage(
+                        id,
+                        Damage {
+                            attacker: hit.and_then(|h| h.attacker),
+                            amount:   i32::MAX,
+                        },
+                    )?;
+                }
+                else if let Some(hit) = hit
+                {
+                    self.damage(id, hit)?;
+                }
+            }
+            else
+            {
+                self.serial += 1;
+                if input.name.is_empty()
+                {
+                    input.name = format!("J{}", self.serial);
+                }
+                self.players.insert(
+                    id,
+                    Member {
+                        player: input,
+                        ..Member::default()
+                    },
+                );
+                if self.state.phase == self.graph.rules.finished
+                {
+                    continue;
+                }
+                self.emit("join", Some(id), None)?;
+                self.lobby()?;
+                if let Some(hit) = hit
+                {
+                    self.damage(id, hit)?;
+                }
+            }
+            self.run()?;
+        }
+        Ok(())
+    }
+
+    /// Detect zone exits even between two one-second ticks. Each entry fires once.
+    fn zones(&mut self, until: &mut Duration) -> io::Result<()>
+    {
+        let graph = Arc::clone(&self.graph);
+        let mut ready = Vec::new();
+        for z in &graph.zones
+        {
+            for (&id, p) in &mut self.players
+            {
+                let inside = p.player.health > 0
+                    && p.player
+                        .position
+                        .is_some_and(|(x, y)| (x as f64 - z.x).hypot(y as f64 - z.y) <= z.radius);
+                if !inside
+                {
+                    p.zones.remove(&z.index);
+                    continue;
+                }
+                let due = p
+                    .zones
+                    .entry(z.index)
+                    .or_insert_with(|| self.now + Duration::from_secs(z.seconds));
+                if *due <= self.now
+                {
+                    *due = Duration::MAX;
+                    ready.push((z.index, id));
+                }
+                *until = (*until).min(*due);
+            }
+        }
+        for (node, id) in ready
+        {
+            self.schedule(Job {
+                node,
+                ctx: Context {
+                    actor:  Some(id),
+                    victim: None,
+                },
+                due: self.now,
+                index: 0,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Read authoritative ECS inputs, advance the clock, then publish only changed components.
+    /// The caller supplies elapsed simulation time, never an absolute timestamp.
+    pub fn update(&mut self, reg: &mut Registry, elapsed: Duration) -> io::Result<()>
+    {
+        let end = self
+            .now
+            .checked_add(elapsed)
+            .filter(|&t| t < Duration::from_secs(u64::MAX - 10000))
+            .ok_or_else(|| invalid("clock overflow"))?;
+        self.messages.clear();
+        self.sync(reg)?;
+        if self.state.phase == self.graph.rules.waiting && self.jobs.is_empty()
+        {
+            self.now = end;
+            self.next_second = end + Duration::from_secs(1);
+        }
+        loop
+        {
+            if self.state.phase == self.graph.rules.finished
+            {
+                break;
+            }
+            if self.now >= self.next_second
+            {
+                self.next_second += Duration::from_secs(1);
+                if self.active()
+                {
+                    self.state.round_time += 1;
+                    self.emit("tick", None, None)?;
+                }
+                else if self.state.phase == self.graph.rules.starting
+                {
+                    self.state.remaining = self.state.remaining.saturating_sub(1);
+                    self.lobby()?;
+                }
+            }
+            let mut next = end.min(self.next_second);
+            if self.active()
+            {
+                self.zones(&mut next)?;
+            }
+            self.run()?;
+            if self.now == end
+            {
+                break;
+            }
+            for job in &self.jobs
+            {
+                next = next.min(job.due);
+            }
+            self.now = next;
+        }
+        for (&id, m) in &self.players
+        {
+            if *reg.get_untracked::<Player>(id) != m.player
+            {
+                *reg.get::<Player>(id) = m.player.clone();
+            }
+            let mut stats = m.stats.clone();
+            for (key, src) in &m.labels
+            {
+                stats.hud.insert(key.clone(), self.format(src, Some(id)));
+            }
+            if reg.try_get_untracked::<Stats>(id).as_deref() != Some(&stats)
+            {
+                reg.add(id, stats);
+            }
+        }
+        Ok(())
+    }
+}

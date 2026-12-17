@@ -9,7 +9,7 @@ use nbnetv2::{InputAction, InputDevice};
 use raylib::ffi;
 use sigma_ecs::{Registry, NULL_ENTITY};
 
-use crate::core::input;
+use crate::core::{input, keybinds};
 use crate::scene::camera::SceneCamera;
 
 /// Highest raylib key code (KEY_KB_MENU).
@@ -32,12 +32,14 @@ impl InputCapture
     {
         for key in 1..=MAX_KEY
         {
+            // Sent under the game's key (`key`), read on the key the player bound to it.
+            let physical = keybinds::physical_key(key);
             let (down, pressed, released, repeat) = unsafe {
                 (
-                    ffi::IsKeyDown(key),
-                    ffi::IsKeyPressed(key),
-                    ffi::IsKeyReleased(key),
-                    ffi::IsKeyPressedRepeat(key),
+                    ffi::IsKeyDown(physical),
+                    ffi::IsKeyPressed(physical),
+                    ffi::IsKeyReleased(physical),
+                    ffi::IsKeyPressedRepeat(physical),
                 )
             };
             self.state(r, InputDevice::Keyboard, key, down);

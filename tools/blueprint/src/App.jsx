@@ -1,440 +1,212 @@
-/**
- * App.jsx — Composant racine de l'outil de blueprint de mini-jeux.
- *
- * Le blueprint est la source de vérité : toute modification passe par
- * `appReducer`. Mise en page en 3 zones :
- * - barre supérieure : titre, nom du mini-jeu,
- *   réinitialisation et badge des erreurs de validation ;
- * - palette verticale (gauche) pour ajouter des nœuds ;
- * - canvas central (`GraphCanvas`) ;
- * - barre latérale droite à onglets : Nœud | Simulation | YAML.
- */
-
-import React, { useCallback, useMemo, useReducer, useState } from 'react';
-import GraphCanvas from './components/GraphCanvas.jsx';
+import { useState, useCallback, useMemo } from 'react';
+import { useRef } from 'react';
+import { Workflow, Undo2, Redo2, FileCode2, Play, Trash2, Trophy, Crosshair, Plus } from 'lucide-react';
+import GraphCanvas, { types, positionOf } from './components/GraphCanvas.jsx';
 import NodeEditor from './components/NodeEditor.jsx';
 import BlueprintYamlPanel from './components/BlueprintYamlPanel.jsx';
 import SimulationPanel from './components/SimulationPanel.jsx';
-import {
-  createAction,
-  createDefaultBlueprint,
-  normalizeBlueprint,
-  validateBlueprint,
-  NODE_TYPES,
-  NODE_TYPE_LIST,
-  EDGE_LABELS,
-  LIMITS,
-} from './blueprintSchema.js';
-
-/** Libellés français des types de nœuds (palette). */
-const NODE_TYPE_BUTTON_LABELS = Object.freeze({
-  [NODE_TYPES.START]: 'Début',
-  [NODE_TYPES.CONDITION]: 'Condition',
-  [NODE_TYPES.ACTION]: 'Action',
-  [NODE_TYPES.END]: 'Fin',
-});
-
-/** Onglets de la barre latérale. */
-const TABS = Object.freeze([
-  { id: 'node', label: 'Nœud' },
-  { id: 'simulation', label: 'Simulation' },
-  { id: 'yaml', label: 'YAML' },
-]);
-
-const MAX_NAME_LENGTH = 80;
-
-/* ------------------------------------------------------------------ */
-/* Reducer : le blueprint est la source de vérité                     */
-/* ------------------------------------------------------------------ */
-
-/**
- * Génère un identifiant de nœud unique (non utilisé par un nœud existant).
- * @param {object[]} nodes liste des nœuds du blueprint
- * @param {string} prefix préfixe de l'identifiant (ex. `condition`)
- * @returns {string} identifiant unique
- */
-function nextNodeId(nodes, prefix) {
-  const used = new Set(
-    (Array.isArray(nodes) ? nodes : []).map((node) => node && node.id),
-  );
-  let index = 1;
-  let id = `${prefix}-${index}`;
-  while (used.has(id)) {
-    index += 1;
-    id = `${prefix}-${index}`;
-  }
-  return id;
-}
-
-/**
- * Crée un nœud neuf du type demandé, prêt à être édité.
- * @param {string} type type de nœud (`start`, `condition`, `action`, `end`)
- * @param {object[]} nodes liste des nœuds existants (pour l'identifiant)
- * @returns {object} nœud normalisé
- */
-function createNode(type, nodes) {
-  const id = nextNodeId(nodes, type);
-  const node = { id, type, label: NODE_TYPE_BUTTON_LABELS[type] || type };
-  if (type === NODE_TYPES.CONDITION) {
-    node.condition = { metric: 'kills', min: 1, max: null };
-  }
-  if (type === NODE_TYPES.ACTION) {
-    node.actions = [createAction('killPlayer')];
-  }
-  return node;
-}
-
-/**
- * Reducer de l'application : `{ blueprint, selectedNodeId }`. Toute modification du blueprint repasse par
- * `normalizeBlueprint` pour rester dans le format du schéma.
- *
- * @param {object} state état courant
- * @param {object} action action à appliquer
- * @returns {object} nouvel état
- */
-function appReducer(state, action) {
-  switch (action.type) {
-    /* Remplace le blueprint (édition YAML, chargement, réinitialisation). */
-    case 'SET_BLUEPRINT':
-      return {
-        ...state,
-        blueprint: normalizeBlueprint(action.blueprint),
-        selectedNodeId: null,
-      };
-
-    /* Sélection d'un nœud (`null` pour tout désélectionner). */
-    case 'SELECT_NODE':
-      return { ...state, selectedNodeId: action.nodeId ?? null };
-
-    /* Ajoute un nœud du type demandé (bornée par LIMITS.nodes.max). */
-    case 'ADD_NODE': {
-      const type = NODE_TYPE_LIST.includes(action.node_type)
-        ? action.node_type
-        : NODE_TYPES.ACTION;
-      if (state.blueprint.nodes.length >= LIMITS.nodes.max) return state;
-      const node = createNode(type, state.blueprint.nodes);
-      return {
-        ...state,
-        blueprint: normalizeBlueprint({
-          ...state.blueprint,
-          nodes: [...state.blueprint.nodes, node],
-        }),
-        selectedNodeId: node.id,
-      };
-    }
-
-    /* Applique un patch partiel au nœud sélectionné/édité. */
-    case 'UPDATE_NODE': {
-      const nodes = state.blueprint.nodes.map((node) =>
-        node.id === action.id ? { ...node, ...action.patch } : node,
-      );
-      return {
-        ...state,
-        blueprint: normalizeBlueprint({ ...state.blueprint, nodes }),
-      };
-    }
-
-    /* Supprime un nœud et les arêtes qui le touchent. */
-    case 'DELETE_NODE': {
-      const nodes = state.blueprint.nodes.filter((node) => node.id !== action.id);
-      const edges = state.blueprint.edges.filter(
-        (edge) => edge.from !== action.id && edge.to !== action.id,
-      );
-      return {
-        ...state,
-        blueprint: normalizeBlueprint({
-          ...state.blueprint,
-          nodes,
-          edges,
-        }),
-        selectedNodeId:
-          state.selectedNodeId === action.id ? null : state.selectedNodeId,
-      };
-    }
-
-    /*
-     * Ajoute une arête. Depuis un nœud condition, le libellé est attribué
-     * automatiquement : `true` s'il est libre, sinon `false` ; un 3e lien
-     * est refusé. Les autres nœuds produisent des arêtes sans libellé.
-     */
-    case 'ADD_EDGE': {
-      const source = state.blueprint.nodes.find((node) => node.id === action.from);
-      let label = null;
-      if (source && source.type === NODE_TYPES.CONDITION) {
-        const used = new Set(
-          state.blueprint.edges
-            .filter((edge) => edge.from === action.from)
-            .map((edge) => edge.label),
-        );
-        if (!used.has(EDGE_LABELS.TRUE)) label = EDGE_LABELS.TRUE;
-        else if (!used.has(EDGE_LABELS.FALSE)) label = EDGE_LABELS.FALSE;
-        else return state;
-      }
-      const edge = { from: action.from, to: action.to, label };
-      return {
-        ...state,
-        blueprint: normalizeBlueprint({
-          ...state.blueprint,
-          edges: [...state.blueprint.edges, edge],
-        }),
-      };
-    }
-
-    /* Supprime une arête (comparaison champ par champ). */
-    case 'DELETE_EDGE': {
-      const edges = state.blueprint.edges.filter(
-        (edge) =>
-          !(
-            edge.from === action.edge.from &&
-            edge.to === action.edge.to &&
-            (edge.label ?? null) === (action.edge.label ?? null)
-          ),
-      );
-      return {
-        ...state,
-        blueprint: normalizeBlueprint({ ...state.blueprint, edges }),
-      };
-    }
-
-    /* Inverse le libellé true <-> false d'une arête de condition. */
-    case 'TOGGLE_EDGE_LABEL': {
-      const target = action.edge;
-      const edges = state.blueprint.edges.map((edge) => {
-        if (
-          edge.from !== target.from ||
-          edge.to !== target.to ||
-          (edge.label ?? null) !== (target.label ?? null)
-        ) {
-          return edge;
-        }
-        if (edge.label === EDGE_LABELS.TRUE) return { ...edge, label: EDGE_LABELS.FALSE };
-        if (edge.label === EDGE_LABELS.FALSE) return { ...edge, label: EDGE_LABELS.TRUE };
-        return edge;
-      });
-      return {
-        ...state,
-        blueprint: normalizeBlueprint({ ...state.blueprint, edges }),
-      };
-    }
-
-    /* Nom du mini-jeu (stocké tel quel pour permettre l'édition libre). */
-    case 'SET_NAME':
-      return {
-        ...state,
-        blueprint: {
-          ...state.blueprint,
-          name: String(action.name ?? '').slice(0, MAX_NAME_LENGTH),
-        },
-      };
-
-    default:
-      return state;
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Composant racine                                                   */
-/* ------------------------------------------------------------------ */
+import Settings from './components/Settings.jsx';
+import { defaults, template } from './match.js';
+import { normalizeBlueprint, validateBlueprint } from './blueprintSchema.js';
 
 export default function App() {
-  const [state, dispatch] = useReducer(appReducer, undefined, () => ({
-    blueprint: createDefaultBlueprint(),
-    selectedNodeId: null,
-  }));
-  const [activeTab, setActiveTab] = useState('node');
-  const [showErrors, setShowErrors] = useState(false);
-
-  const { blueprint, selectedNodeId } = state;
-
-  const selectNode = useCallback((nodeId) => {
-    dispatch({ type: 'SELECT_NODE', nodeId: nodeId ?? null });
-    if (nodeId) setActiveTab('node');
-  }, []);
-
-  const handleSelectNode = useCallback(
-    (node) => selectNode(node ? node.id : null),
-    [selectNode],
+  const flow = useRef(null);
+  const [history, setHistory] = useState(() => ({ past: [], bp: template(), future: [] }));
+  const { past, bp, future } = history;
+  const [tab, setTab] = useState('Partie');
+  const [selected, setSelected] = useState(null);
+  const [trace, setTrace] = useState([]);
+  const [epoch, reset] = useState(0);
+  const [errorsOpen, toggle] = useState(false);
+  const errors = useMemo(() => validateBlueprint(bp), [bp]);
+  const node = bp.nodes.find((n) => n.id === selected);
+  const save = useCallback(
+    (next) => setHistory((h) => ({ past: [...h.past.slice(-79), h.bp], bp: next, future: [] })),
+    [],
   );
-
-  const handleConnect = useCallback((from, to) => {
-    dispatch({ type: 'ADD_EDGE', from, to });
-  }, []);
-
-  const handleToggleEdgeLabel = useCallback((edge) => {
-    dispatch({ type: 'TOGGLE_EDGE_LABEL', edge });
-  }, []);
-
-  const handleDeleteNode = useCallback((node) => {
-    dispatch({ type: 'DELETE_NODE', id: node.id });
-  }, []);
-
-  const handleDeleteEdge = useCallback((edge) => {
-    dispatch({ type: 'DELETE_EDGE', edge });
-  }, []);
-
-  const handleBlueprintChange = useCallback((next) => {
-    dispatch({ type: 'SET_BLUEPRINT', blueprint: next });
-  }, []);
-
-  const handleNodeChange = useCallback(
-    (patch) => {
-      if (!selectedNodeId) return;
-      dispatch({ type: 'UPDATE_NODE', id: selectedNodeId, patch });
-    },
-    [selectedNodeId],
-  );
-
-  const handleAddNode = useCallback((type) => {
-    dispatch({ type: 'ADD_NODE', node_type: type });
-    setActiveTab('node');
-  }, []);
-
-  const handleReset = useCallback(() => {
-    dispatch({ type: 'SET_BLUEPRINT', blueprint: createDefaultBlueprint() });
-  }, []);
-
-  const selectedNode = useMemo(
-    () => blueprint.nodes.find((node) => node.id === selectedNodeId) ?? null,
-    [blueprint.nodes, selectedNodeId],
-  );
-
-  const validationErrors = useMemo(() => validateBlueprint(blueprint), [blueprint]);
-
-  /** Arêtes sortant du nœud condition sélectionné. */
-  const selectedConditionEdges = useMemo(() => {
-    if (!selectedNode || selectedNode.type !== NODE_TYPES.CONDITION) return [];
-    return blueprint.edges.filter((edge) => edge.from === selectedNode.id);
-  }, [blueprint.edges, selectedNode]);
-
-  const resetKey = useMemo(
-    () => `${blueprint.nodes.length}:${blueprint.edges.length}`,
-    [blueprint.nodes.length, blueprint.edges.length],
-  );
-
-  const paletteFull = blueprint.nodes.length >= LIMITS.nodes.max;
-
+  const update = (patch) => save({ ...bp, ...patch });
+  function select(id) {
+    setSelected(id);
+    if (id) setTab('Nœud');
+    else if (tab === 'Nœud') setTab('Partie');
+  }
+  function load(next) {
+    save(normalizeBlueprint({ rules: { ...defaults }, variables: [], ...next }));
+    select(null);
+    reset((x) => x + 1);
+  }
+  function add(type) {
+    let i = 1;
+    while (bp.nodes.some((n) => n.id === type + '-' + i)) i++;
+    const id = type + '-' + i;
+    const positions = bp.nodes.map(positionOf);
+    const position = { x: 0, y: 0 };
+    while (positions.some((p) => Math.abs(p.x - position.x) < 250 && Math.abs(p.y - position.y) < 175)) {
+      position.x += 295;
+      if (position.x > 590) {
+        position.x = 0;
+        position.y += 205;
+      }
+    }
+    const extra = {
+      event: { event: 'kill' },
+      condition: { condition: { metric: 'kills', min: 1, max: null } },
+      action: { actions: [{ type: 'addScore', amount: 1, target: 'actor' }] },
+    };
+    update({ nodes: [...bp.nodes, { id, type, label: types[type][0], position, ...extra[type] }] });
+    select(id);
+    flow.current?.setCenter(position.x + 110, position.y + 60, {
+      zoom: Math.max(0.8, flow.current.getZoom()),
+      duration: 250,
+    });
+  }
+  function remove(id) {
+    update({
+      nodes: bp.nodes.filter((n) => n.id !== id),
+      edges: bp.edges.filter((e) => e.from !== id && e.to !== id),
+    });
+    select(null);
+  }
+  function edit(patch) {
+    let edges = bp.edges;
+    if (patch.type) edges = edges.filter((e) => e.from !== selected && e.to !== selected);
+    const base = patch.type ? { id: node.id, label: node.label, position: node.position } : node;
+    update({ nodes: bp.nodes.map((n) => (n === node ? { ...base, ...patch } : n)), edges });
+  }
+  function undo() {
+    setHistory({ past: past.slice(0, -1), bp: past.at(-1), future: [bp, ...future] });
+    select(null);
+  }
+  function redo() {
+    setHistory({ past: [...past, bp], bp: future[0], future: future.slice(1) });
+    select(null);
+  }
   return (
     <div className="app">
       <header className="topbar">
-        <h1 className="topbar-title">Blueprint</h1>
+        <h1 className="topbar-title">
+          <Workflow />
+          Blueprint
+        </h1>
         <input
-          type="text"
           className="topbar-name"
           aria-label="Nom du mini-jeu"
-          placeholder="Nom du mini-jeu"
-          value={blueprint.name ?? ''}
-          maxLength={MAX_NAME_LENGTH}
-          onChange={(e) => dispatch({ type: 'SET_NAME', name: e.target.value })}
+          value={bp.name}
+          onChange={(e) => update({ name: e.target.value })}
         />
         <div className="topbar-actions">
-          {validationErrors.length > 0 && (
+          <button className="btn" title="Annuler" disabled={!past.length} onClick={undo}>
+            <Undo2 size={16} />
+          </button>
+          <button className="btn" title="Rétablir" disabled={!future.length} onClick={redo}>
+            <Redo2 size={16} />
+          </button>
+          {errors.length > 0 && (
             <div className="error-badge-wrap">
-              <button
-                type="button"
-                className="error-badge"
-                aria-expanded={showErrors}
-                onClick={() => setShowErrors((v) => !v)}
-                title="Afficher les erreurs de validation"
-              >
-                ⚠ {validationErrors.length}
+              <button className="error-badge" onClick={() => toggle(!errorsOpen)}>
+                {errors.length} erreur(s)
               </button>
-              {showErrors && (
-                <ul className="error-badge-list" aria-label="Erreurs du blueprint">
-                  {validationErrors.map((err, i) => (
-                    <li key={i}>{err}</li>
+              {errorsOpen && (
+                <ul className="error-badge-list">
+                  {errors.map((e, i) => (
+                    <li key={i}>{e}</li>
                   ))}
                 </ul>
               )}
             </div>
           )}
-          <button
-            type="button"
-            className="btn btn-sm btn-danger"
-            onClick={handleReset}
-            title="Revenir au graphe par défaut"
-          >
-            Réinitialiser
+          <button className="btn" onClick={() => setTab('YAML')}>
+            <FileCode2 size={16} />
+            YAML
+          </button>
+          <button className="btn launch" onClick={() => setTab('Simulation')}>
+            <Play size={15} />
+            Simuler
           </button>
         </div>
       </header>
-
       <div className="workspace">
-        <nav className="palette" aria-label="Ajouter un nœud">
-          {NODE_TYPE_LIST.map((type) => (
+        <nav className="palette">
+          <h3>Ajouter un nœud</h3>
+          {Object.entries(types).map(([type, [label, Icon, color]]) => (
             <button
+              className="tool"
               key={type}
-              type="button"
-              className={`palette-btn palette-btn--${type}`}
-              onClick={() => handleAddNode(type)}
-              disabled={paletteFull}
-              title={`Ajouter un nœud « ${NODE_TYPE_BUTTON_LABELS[type]} »`}
+              onClick={() => add(type)}
+              disabled={bp.nodes.length >= 200}
             >
-              + {NODE_TYPE_BUTTON_LABELS[type]}
+              <Icon size={17} color={color} />
+              {label}
+              <Plus size={14} />
             </button>
           ))}
+          <h3>Modèles</h3>
+          {Object.entries({
+            battle: ['Battle royale', Trophy],
+            capture: ['Capture de zone', Crosshair],
+            empty: ['Graphe vierge', Plus],
+          }).map(([key, [label, Icon]]) => (
+            <button
+              key={key}
+              className="tool"
+              onClick={() => {
+                load(template(key));
+                setTab('Partie');
+              }}
+            >
+              <Icon size={16} />
+              {label}
+            </button>
+          ))}
+          <p className="field-hint">
+            Glissez d’une sortie vers l’entrée d’un autre nœud pour les relier. Utilisez la molette pour
+            zoomer.
+          </p>
         </nav>
-
         <main className="canvas-area">
           <GraphCanvas
-            blueprint={blueprint}
-            onSelectNode={handleSelectNode}
-            onConnect={handleConnect}
-            onDeleteNode={handleDeleteNode}
-            onDeleteEdge={handleDeleteEdge}
-            resetKey={resetKey}
+            trace={tab === 'Simulation' ? trace : []}
+            flow={flow} key={epoch}
+            {...{ bp, selected, select, update, remove }}
           />
         </main>
-
         <aside className="sidebar">
-          <div className="tabs" role="tablist">
-            {TABS.map((tab) => (
+          <div className="tabs">
+            {['Partie', 'Nœud', 'Simulation', 'YAML'].map((t) => (
               <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                className={`tab${activeTab === tab.id ? ' tab--active' : ''}`}
-                onClick={() => setActiveTab(tab.id)}
+                key={t}
+                className={'tab ' + (tab === t ? 'tab--active' : '')}
+                onClick={() => setTab(t)}
               >
-                {tab.label}
+                {t}
               </button>
             ))}
           </div>
-
-          <div className="tab-panel" role="tabpanel" hidden={activeTab !== 'node'}>
-              <>
-                <NodeEditor node={selectedNode} onChange={handleNodeChange} disabled={false} />
-                {selectedConditionEdges.length > 0 && (
-                  <ul className="condition-edges" aria-label="Branches de la condition">
-                    {selectedConditionEdges.map((edge) => (
-                      <li key={`${edge.from}->${edge.to}:${edge.label}`}>
-                        <span className="field-hint">
-                          → {edge.to} : <strong>{edge.label ?? '(sans libellé)'}</strong>
-                        </span>{' '}
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => handleToggleEdgeLabel(edge)}
-                          disabled={
-                            edge.label !== EDGE_LABELS.TRUE && edge.label !== EDGE_LABELS.FALSE
-                          }
-                        >
-                          Inverser
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
+          <div className="tab-panel" hidden={tab !== 'Partie'}>
+            <Settings {...{ bp, update }} />
           </div>
-          <div className="tab-panel" role="tabpanel" hidden={activeTab !== 'simulation'}>
-            <SimulationPanel blueprint={blueprint} onSelectNode={selectNode} />
+          <div className="tab-panel" hidden={tab !== 'Nœud'}>
+            <NodeEditor key={selected} bp={bp} node={node} onChange={edit} />
+            {node && (
+              <button className="btn btn-danger" onClick={() => remove(selected)}>
+                <Trash2 size={14} />
+                Supprimer le nœud
+              </button>
+            )}
           </div>
-          <div className="tab-panel" role="tabpanel" hidden={activeTab !== 'yaml'}>
-            <BlueprintYamlPanel
-              blueprint={blueprint}
-              onBlueprintChange={handleBlueprintChange}
-            />
+          <div className="tab-panel" hidden={tab !== 'Simulation'}>
+            {errors.length ? (
+              <ul className="message message-error">
+                {errors.map((e, i) => (
+                  <li key={i}>{e}</li>
+                ))}
+              </ul>
+            ) : (
+              <SimulationPanel bp={bp} setTrace={setTrace} />
+            )}
+          </div>
+          <div className="tab-panel" hidden={tab !== 'YAML'}>
+            <BlueprintYamlPanel blueprint={bp} onBlueprintChange={load} />
           </div>
         </aside>
       </div>

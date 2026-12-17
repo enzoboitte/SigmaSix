@@ -1,0 +1,99 @@
+version: 1
+name: Capture de zone
+rules:
+  min: 2
+  max: 8
+  delay: 30
+  fastAt: 7
+  fastDelay: 5
+  waiting: waiting
+  starting: starting
+  playing: playing
+  finished: finished
+variables:
+  - name: bonus
+    value: 0
+nodes:
+  - id: start
+    type: start
+    label: Début de partie
+    position:
+      x: 0
+      y: 0
+  - id: welcome
+    type: action
+    label: Annonce
+    actions:
+      - type: broadcastMessage
+        message: "En jeu · {players} joueurs"
+    position:
+      x: 295
+      y: 0
+  - id: zone
+    type: event
+    event: zone
+    label: Tenir le drapeau
+    zone:
+      name: Drapeau
+      x: 400
+      y: 300
+      radius: 50
+      seconds: 5
+    position:
+      x: 0
+      y: 185
+  - id: points
+    type: action
+    label: Capture réussie
+    actions:
+      - type: addScore
+        amount: 10
+        target: actor
+      - type: broadcastMessage
+        message: "{player} · {score} points"
+    position:
+      x: 295
+      y: 185
+  - id: goal
+    type: condition
+    label: Objectif atteint ?
+    condition:
+      metric: score
+      min: 30
+      max: ~
+    position:
+      x: 0
+      y: 390
+  - id: win
+    type: action
+    label: Victoire
+    actions:
+      - type: declareWinner
+        target: actor
+      - type: broadcastMessage
+        message: "{winner} remporte la partie !"
+    position:
+      x: 295
+      y: 390
+  - id: end
+    type: end
+    label: Fin de partie
+    position:
+      x: 590
+      y: 390
+edges:
+  - from: start
+    to: welcome
+    label: ~
+  - from: zone
+    to: points
+    label: ~
+  - from: goal
+    to: win
+    label: "true"
+  - from: win
+    to: end
+    label: ~
+  - from: points
+    to: goal
+    label: ~

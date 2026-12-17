@@ -1,0 +1,61 @@
+import { test, expect } from '@playwright/test';
+
+test.use({ channel: 'chrome', viewport: { width: 1440, height: 840 } });
+test.beforeEach(async ({ page }) => {
+  page.on('pageerror', (err) => {
+    throw err;
+  });
+  await page.goto(process.env.BLUEPRINT_URL || 'http://127.0.0.1:5173/');
+  await expect(page.locator('.block')).toHaveCount(8);
+});
+
+test('UI Editor, simulation et export', async ({ page: p }) => {
+  await p.locator('.settings input[type=file]').setInputFiles({
+    name: 'screen.yml',
+    mimeType: 'text/yaml',
+    buffer: Buffer.from(
+      'Elements:\n  - Type: Panel\n    Children:\n      - Type: Label\n        Id: status\n        Text: Chrono\n',
+    ),
+  });
+  await expect(p.locator('.settings code')).toHaveText('status');
+  await p.getByText('Annonce', { exact: true }).click();
+  await p.getByLabel("Type de l'action 1").selectOption('showText');
+  await p.getByLabel('Message', { exact: true }).fill('Temps {roundTime}');
+  await p.getByRole('combobox', { name: 'Cible' }).selectOption('all');
+  await p.getByText('Simuler', { exact: true }).click();
+  const load = p.getByText('Charger la partie');
+  if (await load.isVisible()) await load.click();
+  await p.getByText('+ Joueur', { exact: false }).click({ clickCount: 2 });
+  await p.getByText('+30 s', { exact: true }).click();
+  await p.getByText('+5 s', { exact: true }).click();
+  await expect(p.locator('.hud')).toContainText('Temps 5');
+  await p.getByText('Éliminer', { exact: true }).last().click();
+  await expect(p.locator('.sim-panel')).toContainText('Victoire de J1');
+  await p.locator('.tabs').getByText('YAML').click();
+  await expect(p.locator('textarea')).toHaveValue(/screen.yml/);
+  const download = p.waitForEvent('download');
+  await p.getByText('Télécharger le .yml').click();
+  const file = await download;
+  await p.getByText('Graphe vierge').click();
+  await p.locator('.tabs').getByText('YAML').click();
+  await p.locator('.yaml-panel input[type=file]').setInputFiles(await file.path());
+  await expect(p.locator('.block')).toHaveCount(8);
+});
+
+test('connexion, déplacement et annulation', async ({ page: p }) => {
+  await p.getByText('Graphe vierge').click();
+  await expect(p.locator('.block')).toHaveCount(2);
+  const source = p.locator('.block .source').first();
+  const target = p.locator('.block .target').first();
+  await source.dragTo(target);
+  await expect(p.locator('.react-flow__edge')).toHaveCount(1);
+  const node = p.locator('.block').first();
+  const a = await node.boundingBox();
+  await p.mouse.move(a.x + 35, a.y + 20);
+  await p.mouse.down();
+  await p.mouse.move(a.x + 180, a.y + 60, { steps: 10 });
+  await p.mouse.up();
+  await expect.poll(async () => (await node.boundingBox()).x).toBeGreaterThan(a.x + 90);
+  await p.getByTitle('Annuler', { exact: true }).click();
+  await expect.poll(async () => (await node.boundingBox()).x).toBeCloseTo(a.x, 0);
+});

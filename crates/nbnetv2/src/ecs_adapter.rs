@@ -151,6 +151,19 @@ pub type RemovePlayer = Box<dyn FnMut(&mut Registry, Entity)>;
 
 type PeerEntities = Rc<RefCell<HashMap<u32, Entity>>>;
 
+/// Optional server system run once per poll after peer creation/removal.
+/// The input mask is reset on every poll and applies to the replication relay.
+pub trait ServerSystem
+{
+    fn update(
+        &mut self,
+        registry: &mut Registry,
+        peers: &HashMap<u32, Entity>,
+        network: &mut Server,
+        blocked_inputs: &mut HashSet<Entity>,
+    ) -> io::Result<()>;
+}
+
 /// Server side: one player entity per connected peer.
 pub struct ServerEcsAdapter
 {
@@ -159,6 +172,8 @@ pub struct ServerEcsAdapter
     handle_command: HandleCommand,
     remove_player:  RemovePlayer,
     peer_entities:  PeerEntities,
+    system:         Option<Box<dyn ServerSystem>>,
+    blocked_inputs: Rc<RefCell<HashSet<Entity>>>,
 }
 
 impl ServerEcsAdapter
@@ -179,6 +194,8 @@ impl ServerEcsAdapter
             handle_command: Box::new(handle_command),
             remove_player:  Box::new(remove_player),
             peer_entities:  Rc::default(),
+            system:         None,
+            blocked_inputs: Rc::default(),
         })
     }
 
@@ -199,6 +216,16 @@ impl ServerEcsAdapter
             remove_player,
             16,
         )
+    }
+
+    /// Installs the authoritative system once, before the first poll.
+    pub fn install_system(&mut self, capacity: usize, system: impl ServerSystem + 'static) -> io::Result<()>
+    {
+        if self.system.is_some() || !self.peer_entities.borrow().is_empty()
+        { return Err(invalid_input("install one server system before accepting peers")); }
+        self.server.set_capacity(capacity)?;
+        self.system = Some(Box::new(system));
+        Ok(())
     }
 
     pub fn local_port(&self) -> io::Result<u16>
@@ -236,6 +263,13 @@ impl ServerEcsAdapter
                     { (self.handle_command)(registry, player, event); }
                 }
             }
+        }
+        if let Some(system) = self.system.as_mut()
+        {
+            let peers = self.peer_entities.borrow().clone();
+            let mut blocked = HashSet::new();
+            system.update(registry, &peers, &mut self.server, &mut blocked)?;
+            self.blocked_inputs.replace(blocked);
         }
         Ok(events)
     }
@@ -1076,8 +1110,11 @@ impl EcsRegistryReplicationServer
         self.input_relay.borrow_mut().begin_frame();
         let relay = Rc::clone(&self.input_relay);
         let peers = Rc::clone(&server.peer_entities);
+        let blocked = Rc::clone(&server.blocked_inputs);
         registry.set_input_provider(move |entity, query, local| {
             alive.upgrade()?;
+            if blocked.borrow().contains(&entity)
+            { return Some(InputValue::default()); }
             let peer = peer_for_entity(&peers.borrow(), entity);
             relay.borrow_mut().query(peer, query, local)
         });

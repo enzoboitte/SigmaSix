@@ -1,0 +1,191 @@
+# Paramètres : réassignation des touches (crates/sigmasix/src/menu/mod.rs). Sauvés dans user/settings.yml.
+Screen:
+  Size: [640, 360]
+  Scale: Fit
+Elements:
+  - Type: Image
+    Size: [640, 360]
+    Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Background.png
+  - Type: Image
+    Anchor: Center
+    Size: [420, 320]
+    Image: ../tds-modern-gui-pixel-art/PNG/Pause menu/BG.png
+    Slice: [4, 34, 4, 8]
+    Children:
+      - Type: Label
+        Text: PARAMETRES - TOUCHES
+        Position: [0, 6]
+        Size: [420, 26]
+        Style: MenuTitle
+      - Type: Label
+        Id: action0
+        Text: ACTION
+        Position: [16, 52]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [112, 44]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind0
+        Id: key0
+      - Type: Label
+        Id: action1
+        Text: ACTION
+        Position: [16, 90]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [112, 82]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind1
+        Id: key1
+      - Type: Label
+        Id: action2
+        Text: ACTION
+        Position: [16, 128]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [112, 120]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind2
+        Id: key2
+      - Type: Label
+        Id: action3
+        Text: ACTION
+        Position: [16, 166]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [112, 158]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind3
+        Id: key3
+      - Type: Label
+        Id: action4
+        Text: ACTION
+        Position: [16, 204]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [112, 196]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind4
+        Id: key4
+      - Type: Label
+        Id: action5
+        Text: ACTION
+        Position: [216, 52]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [312, 44]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind5
+        Id: key5
+      - Type: Label
+        Id: action6
+        Text: ACTION
+        Position: [216, 90]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [312, 82]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind6
+        Id: key6
+      - Type: Label
+        Id: action7
+        Text: ACTION
+        Position: [216, 128]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [312, 120]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind7
+        Id: key7
+      - Type: Label
+        Id: action8
+        Text: ACTION
+        Position: [216, 166]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [312, 158]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind8
+        Id: key8
+      - Type: Label
+        Id: action9
+        Text: ACTION
+        Position: [216, 204]
+        Size: [96, 14]
+        Style: MenuText
+      - Type: Button
+        Text: W
+        Position: [312, 196]
+        Size: [92, 30]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Rebind9
+        Id: key9
+      - Type: Label
+        Id: hint
+        Text: CLIQUE SUR UNE TOUCHE POUR LA CHANGER
+        Position: [12, 240]
+        Size: [396, 14]
+        Style: MenuSmallCenter
+      - Type: Button
+        Text: PAR DEFAUT
+        Position: [12, 278]
+        Size: [190, 28]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Defaults
+      - Type: Button
+        Text: RETOUR
+        Position: [218, 278]
+        Size: [190, 28]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuSmallButton
+        Action: Back

@@ -91,6 +91,9 @@ enum PacketType
     Acknowledge,
     KeepAlive,
     Disconnect,
+    /// Server status request, answered without connecting (server list).
+    Ping,
+    Pong,
 }
 
 impl PacketType
@@ -107,6 +110,8 @@ impl PacketType
             6 => Self::Acknowledge,
             7 => Self::KeepAlive,
             8 => Self::Disconnect,
+            9 => Self::Ping,
+            10 => Self::Pong,
             _ => return None,
         })
     }
@@ -401,6 +406,15 @@ pub struct Server
 
 impl Server
 {
+    /// Changes admission capacity without evicting connected peers.
+    pub(crate) fn set_capacity(&mut self, limit: usize) -> io::Result<()>
+    {
+        if limit == 0 || limit < self.peers.len()
+        { return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid peer capacity")); }
+        self.max_peers = limit;
+        Ok(())
+    }
+
     /// Binds to `0.0.0.0:port` (0 = ephemeral port).
     pub fn new(port: u16, protocol: impl Into<String>, max_peers: usize) -> io::Result<Self>
     {
@@ -457,6 +471,28 @@ impl Server
             { continue; };
             let sender     = datagram.sender;
             let peer_index = self.peers.iter().position(|p| p.endpoint == sender);
+
+            // Status for server lists: no peer is created. Payload: players, max players.
+            if packet.packet_type == PacketType::Ping && packet.session == 0
+            {
+                let mut ping = PacketReader::new(&packet.payload);
+                if ping.read_string().as_deref() == Some(self.protocol.as_str())
+                {
+                    let mut status = PacketWriter::new();
+                    status.write_u32(self.peers.len() as u32);
+                    status.write_u32(self.max_peers as u32);
+                    // A failed reply only means "offline" to the pinger: never fail the poll for it.
+                    let _ = send_packet(
+                        &mut self.socket,
+                        sender,
+                        PacketType::Pong,
+                        0,
+                        packet.sequence,
+                        status.data(),
+                    );
+                }
+                continue;
+            }
 
             if packet.packet_type == PacketType::Hello && packet.session == 0
             {
@@ -875,11 +911,112 @@ impl Client
     }
 }
 
+/// Status of a server, answer to a [`Pinger::ping`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pong
+{
+    pub server:      Endpoint,
+    /// Token given to `ping`, to match the answer (and time it).
+    pub token:       u32,
+    pub players:     u32,
+    pub max_players: u32,
+}
+
+/// Asks [`Server`]s for their status without connecting to them (server list).
+pub struct Pinger
+{
+    socket:   UdpSocket,
+    protocol: String,
+}
+
+impl Pinger
+{
+    pub fn new(protocol: impl Into<String>) -> io::Result<Self>
+    {
+        let protocol = protocol.into();
+        validate_protocol(&protocol)?;
+        Ok(Self
+        {
+            socket: UdpSocket::new(),
+            protocol,
+        })
+    }
+
+    /// Sends one status request; the answer, if any, comes from [`Self::poll`].
+    pub fn ping(&mut self, server: Endpoint, token: u32) -> io::Result<()>
+    {
+        let mut payload = PacketWriter::new();
+        payload.write_string(&self.protocol);
+        send_packet(
+            &mut self.socket,
+            server,
+            PacketType::Ping,
+            0,
+            token,
+            payload.data(),
+        )
+    }
+
+    /// Answers received since the last call. Unreachable servers simply never answer.
+    pub fn poll(&mut self) -> Vec<Pong>
+    {
+        let mut pongs = Vec::new();
+        // Errors (e.g. ICMP "port unreachable" on some systems) mean no answer.
+        while let Ok(Some(datagram)) = self.socket.receive()
+        {
+            let Some(packet) = decode(&datagram.payload)
+            else
+            { continue; };
+            if packet.packet_type != PacketType::Pong
+            { continue; }
+            let mut status = PacketReader::new(&packet.payload);
+            if let (Some(players), Some(max_players)) = (status.read_u32(), status.read_u32())
+            {
+                pongs.push(Pong
+                {
+                    server: datagram.sender,
+                    token: packet.sequence,
+                    players,
+                    max_players,
+                });
+            }
+        }
+        pongs
+    }
+}
+
 #[cfg(test)]
 mod tests
 {
     use super::*;
     use std::thread::sleep;
+
+    #[test]
+    fn ping_answers_status_without_connecting()
+    {
+        let mut server = Server::new(0, "sigma-test", 4).unwrap();
+        let port       = server.local_port().unwrap();
+        let local      = Endpoint::from_ipv4("127.0.0.1", port).unwrap();
+        let mut pinger = Pinger::new("sigma-test").unwrap();
+        let mut wrong  = Pinger::new("other-game").unwrap();
+        pinger.ping(local, 42).unwrap();
+        wrong.ping(local, 7).unwrap();
+
+        let mut pongs = Vec::new();
+        for _ in 0..200
+        {
+            assert!(server.poll().unwrap().is_empty(), "a ping is not a connection");
+            pongs.extend(pinger.poll());
+            if !pongs.is_empty()
+            { break; }
+            sleep(Duration::from_millis(5));
+        }
+        assert_eq!(pongs.len(), 1);
+        assert_eq!((pongs[0].token, pongs[0].players, pongs[0].max_players), (42, 0, 4));
+        assert_eq!(pongs[0].server.port, port);
+        assert!(wrong.poll().is_empty(), "another protocol gets no answer");
+        assert!(server.peers.is_empty());
+    }
 
     fn pump(
         server: &mut Server,
@@ -910,7 +1047,7 @@ mod tests
         assert_eq!((packet.session, packet.sequence), (42, 7));
         assert_eq!(packet.payload, b"abc");
         let mut bad = bytes.clone();
-        bad[3]      = 9;
+        bad[3]      = 200; // unknown packet type
         assert!(decode(&bad).is_none());
         assert!(decode(&bytes[..WIRE_HEADER_SIZE - 1]).is_none());
         assert!(is_newer(0, u32::MAX) && !is_newer(5, 5) && !is_newer(u32::MAX, 0));

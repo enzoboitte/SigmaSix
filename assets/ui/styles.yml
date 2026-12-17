@@ -56,3 +56,47 @@ Styles:
     TextColor: "#594c29"
   Gold:
     TextColor: "#c49943"
+  # Menus (loading, main_menu, multiplayer, settings) : alignement explicite, le thème du menu pause le change.
+  MenuTitle:
+    TextSize: 14
+    TextColor: "#c49943"
+    BorderWidth: 0
+    Align: Center
+  MenuText:
+    TextSize: 10
+    TextColor: "#feffff"
+    BorderWidth: 0
+    Align: Left
+  MenuSmall:
+    TextSize: 8
+    TextColor: "#9a7a25"
+    BorderWidth: 0
+    Align: Left
+  MenuStatus:
+    TextSize: 8
+    TextColor: "#9a7a25"
+    BorderWidth: 0
+    Align: Right
+  MenuSmallCenter:
+    TextSize: 8
+    TextColor: "#9a7a25"
+    BorderWidth: 0
+    Align: Center
+  MenuError:
+    TextSize: 8
+    TextColor: "#d0503c"
+    BorderWidth: 0
+    Align: Center
+  MenuButton:
+    TextSize: 12
+    TextColor: "#9a7a25"
+    TextColorFocused: "#c49943"
+    TextColorPressed: "#ffffff"
+  MenuSmallButton:
+    TextSize: 9
+    TextColor: "#9a7a25"
+    TextColorFocused: "#c49943"
+    TextColorPressed: "#ffffff"
+  MenuInput:
+    TextSize: 10
+    Align: Left

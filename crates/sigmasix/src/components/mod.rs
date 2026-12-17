@@ -194,7 +194,8 @@ pub enum AmmoType
 
 pub const AMMO_TYPE_COUNT: usize = 3;
 
-#[derive(Debug, Clone, Copy)]
+/// Stats of a weapon. Replicated, and only changes on weapon switch.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Weapon
 {
     pub ammo_type:   AmmoType,
@@ -203,14 +204,21 @@ pub struct Weapon
     pub range:       f32,
     /// Shots per second inside a burst.
     pub fire_rate:   f32,
-    /// Seconds left before the next shot.
-    pub cooldown:    f32,
     /// Seconds between the end of a burst and the next one.
     pub burst_delay: f32,
     /// Number of shots in a burst (1 = automatic weapon).
     pub burst_size:  i32,
-    /// Shots remaining in the current burst.
-    pub burst_left:  i32,
+    /// Seconds a full reload takes, or one round if `reload_per_round`.
+    pub reload_time: f32,
+    /// Reload one round at a time (shotgun) instead of the whole magazine at once;
+    /// such a weapon can fire the rounds already loaded, which stops the reload.
+    pub reload_per_round: bool,
+    /// Projectiles per shot (shotgun pellets); `damage` is per projectile.
+    pub pellets:          i32,
+    /// Angle of the cone the pellets are spread over, in degrees.
+    pub spread:           f32,
+    /// Width and height of a projectile, in world units.
+    pub projectile_size:  f32,
 }
 
 impl Default for Weapon
@@ -223,25 +231,43 @@ impl Default for Weapon
             damage:      10,
             range:       800.0,
             fire_rate:   5.0,
-            cooldown:    0.0,
             burst_delay: 0.2,
             burst_size:  1,
-            burst_left:  0,
+            reload_time: 1.5,
+            reload_per_round: false,
+            pellets: 1,
+            spread: 0.0,
+            projectile_size: 8.0,
         }
     }
 }
 
-/// Magazine of the weapon in hand: rounds left and capacity.
+/// Timers of the weapon in hand. Not replicated: they change every tick and only the
+/// simulation (server or solo) needs them.
 #[derive(Debug, Clone, Copy, Default)]
+pub struct WeaponState
+{
+    /// Seconds left before the next shot.
+    pub cooldown:    f32,
+    /// Shots remaining in the current burst.
+    pub burst_left:  i32,
+    /// Seconds left before the next round(s) go into the magazine.
+    pub reload_left: f32,
+}
+
+/// Magazine of the weapon in hand: rounds left and capacity.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Magazine
 {
-    pub current: i32,
-    pub max:     i32,
+    pub current:   i32,
+    pub max:       i32,
+    /// Being reloaded: no firing. Lets clients show the reload without the timer.
+    pub reloading: bool,
 }
 
 /// Weapons carried by a player. The weapon in hand lives in the entity's
 /// `Weapon` and `Magazine` components; its slot is only written back on switch.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Inventory
 {
     pub active_slot: usize,
@@ -425,16 +451,23 @@ net_struct!(Projectile {
     owner,
     damage
 });
-net_struct!(Magazine { current, max });
+net_struct!(Magazine {
+    current,
+    max,
+    reloading
+});
 net_struct!(Weapon {
     ammo_type,
     damage,
     range,
     fire_rate,
-    cooldown,
     burst_delay,
     burst_size,
-    burst_left
+    reload_time,
+    reload_per_round,
+    pellets,
+    spread,
+    projectile_size
 });
 net_struct!(Inventory {
     active_slot,

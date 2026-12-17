@@ -1,161 +1,137 @@
-import { useMemo, useState } from 'react';
-import { DEFAULT_STATE, evaluateBlueprint } from '../blueprintEval.js';
+import { useState, useEffect } from 'react';
+import { Match } from '../simulation.js';
 
-const FIELDS = [
-  { key: 'days', label: 'Jours' },
-  { key: 'kills', label: 'Kills' },
-  { key: 'deaths', label: 'Morts' },
-  { key: 'playersAlive', label: 'Joueurs en vie' },
-  { key: 'score', label: 'Score' },
-  { key: 'roundTime', label: 'Temps de manche' },
-];
-
-const MAX_PATH_SHOWN = 60;
-const MAX_LOG_SHOWN = 200;
-
-function defaultInputs() {
-  const out = {};
-  for (const { key } of FIELDS) out[key] = DEFAULT_STATE[key];
-  return out;
-}
-
-function nodeLabel(blueprint, id) {
-  const node = blueprint?.nodes?.find((n) => n.id === id);
-  return node?.label || node?.name || id;
-}
-
-export default function SimulationPanel({ blueprint, onSelectNode }) {
-  const [inputs, setInputs] = useState(defaultInputs);
-
-  const result = useMemo(() => {
-    const initial = {};
-    for (const { key } of FIELDS) {
-      const n = Number(inputs[key]);
-      if (inputs[key] !== '' && Number.isFinite(n)) initial[key] = n;
-    }
+export default function SimulationPanel({ bp, setTrace }) {
+  const [match, setMatch] = useState(() => new Match(bp));
+  const [error, setError] = useState('');
+  const [, refresh] = useState(0);
+  const [player, pick] = useState('');
+  const m = match;
+  useEffect(() => {
+    setMatch(new Match(bp));
+    setError('');
+    pick('');
+    setTrace([]);
+  }, [bp, setTrace]);
+  function reset() {
+    setMatch(new Match(bp));
+    setError('');
+    pick('');
+    setTrace([]);
+  }
+  if (m.bp !== bp) return null;
+  function act(fn) {
     try {
-      return evaluateBlueprint(blueprint, initial);
+      fn();
+      setTrace([...m.trace]);
+      refresh((x) => x + 1);
     } catch (err) {
-      return { path: [], currentNode: null, errors: [String(err?.message || err)], finalState: null, log: [] };
+      setError(err.message);
     }
-  }, [blueprint, inputs]);
-
-  const path = result.path || [];
-  const log = result.log || [];
-  const errors = result.errors || [];
-  const final = result.finalState;
-  const ok = errors.length === 0;
-
-  const setField = (key, value) => setInputs((prev) => ({ ...prev, [key]: value }));
-
-  const nodeButton = (id, key) =>
-    onSelectNode ? (
-      <button key={key} type="button" className="btn btn-link sim-node" onClick={() => onSelectNode(id)} title={id}>
-        {nodeLabel(blueprint, id)}
-      </button>
-    ) : (
-      <span key={key} className="sim-node" title={id}>
-        {nodeLabel(blueprint, id)}
-      </span>
-    );
-
+  }
+  const actor = m.players.find((p) => p.name === player) ?? m.players[0];
+  const zones = bp.nodes.filter((n) => n.type === 'event' && n.event === 'zone');
   return (
     <section className="sim-panel">
-      <header className="sim-header">
-        <h3>Simulation</h3>
-        <span className={`badge ${ok ? 'badge-ok' : 'badge-error'}`}>
-          {ok ? 'Parcours valide' : `${errors.length} erreur(s)`}
-        </span>
-      </header>
-
-      <form className="sim-inputs" onSubmit={(e) => e.preventDefault()}>
-        {FIELDS.map(({ key, label }) => (
-          <label key={key}>
-            <span>{label}</span>
-            <input
-              type="number"
-              value={inputs[key]}
-              onChange={(e) => setField(key, e.target.value)}
-            />
-          </label>
-        ))}
-        <button type="button" className="btn" onClick={() => setInputs(defaultInputs())}>
+      <div className="sim-header">
+        <strong>
+          {m.state} · {m.remaining ? m.remaining + ' s' : m.roundTime + ' s'}
+        </strong>
+        <button className="btn btn-sm" onClick={reset}>
           Réinitialiser
         </button>
-      </form>
-
-      {errors.length > 0 && (
-        <ul className="message message-error">
-          {errors.map((err, i) => (
-            <li key={i}>{typeof err === 'string' ? err : err?.message || JSON.stringify(err)}</li>
+      </div>
+      {error && <p className="message-error">{error}</p>}
+      {m.winner && <strong>Victoire de {m.winner}</strong>}
+      <fieldset disabled={!!error || m.state === bp.rules.finished}>
+        <div className="btn-row">
+          <button
+            className="btn launch"
+            disabled={m.players.length >= bp.rules.max}
+            onClick={() => act(() => m.join())}
+          >
+            + Joueur ({m.players.length}/{bp.rules.max})
+          </button>
+          {[1, 5, 30].map((t) => (
+            <button className="btn btn-sm" key={t} onClick={() => act(() => m.tick(t))}>
+              +{t} s
+            </button>
           ))}
-        </ul>
-      )}
-
-      <div className="sim-path">
-        <h4>Chemin ({path.length} étape{path.length > 1 ? 's' : ''})</h4>
-        {path.length === 0 ? (
-          <p className="muted">Aucun nœud parcouru.</p>
-        ) : (
-          <ol>
-            {path.slice(0, MAX_PATH_SHOWN).map((id, i) => (
-              <li key={i}>{nodeButton(id, i)}</li>
-            ))}
-            {path.length > MAX_PATH_SHOWN && <li className="muted">… {path.length - MAX_PATH_SHOWN} de plus</li>}
-          </ol>
-        )}
-      </div>
-
-      <div className="sim-log">
-        <h4>Journal</h4>
-        {log.length === 0 ? (
-          <p className="muted">Aucune action exécutée.</p>
-        ) : (
-          <ol>
-            {log.slice(0, MAX_LOG_SHOWN).map((entry, i) => (
-              <li key={i}>
-                {nodeButton(entry.nodeId, `n${i}`)} — {entry.text}
-              </li>
-            ))}
-            {log.length > MAX_LOG_SHOWN && <li className="muted">… {log.length - MAX_LOG_SHOWN} de plus</li>}
-          </ol>
-        )}
-      </div>
-
-      {final && (
-        <div className="sim-final">
-          <h4>État final</h4>
-          <dl>
-            {FIELDS.map(({ key, label }) => (
-              <div key={key}>
-                <dt>{label}</dt>
-                <dd>{final[key]}</dd>
-              </div>
-            ))}
-            <div>
-              <dt>Phase</dt>
-              <dd>{final.gameState}</dd>
-            </div>
-            <div>
-              <dt>Gagnant</dt>
-              <dd>{final.winner ?? '—'}</dd>
-            </div>
-            {final.items && Object.keys(final.items).length > 0 && (
-              <div>
-                <dt>Objets</dt>
-                <dd>{Object.entries(final.items).map(([k, v]) => `${k} ×${v}`).join(', ')}</dd>
-              </div>
-            )}
-          </dl>
-          {final.messages?.length > 0 && (
-            <ul className="sim-messages">
-              {final.messages.map((m, i) => (
-                <li key={i}>« {m} »</li>
-              ))}
-            </ul>
-          )}
         </div>
+        {actor && (
+          <>
+            <p className="field-hint">Sélectionnez le joueur qui agit, puis sa cible.</p>
+            {m.players.map((p) => (
+              <div key={p.name} className="line">
+                <label>
+                  <input type="radio" name="actor" checked={actor === p} onChange={() => pick(p.name)} />
+                  {p.name}
+                </label>
+                <small>
+                  {p.hp} PV · {p.kills} élim. · {p.score} pts
+                </small>
+                <button
+                  className="btn btn-sm"
+                  disabled={!m.active || !actor.hp || !p.hp || actor === p}
+                  onClick={() =>
+                    act(() => {
+                      m.damage(p, 100, actor);
+                      m.run();
+                    })
+                  }
+                >
+                  Éliminer
+                </button>
+                <button className="btn btn-sm" title="Déconnecter" onClick={() => act(() => m.leave(p))}>
+                  ×
+                </button>
+              </div>
+            ))}
+            {zones.length > 0 && (
+              <>
+                <h3>Position de {actor.name}</h3>
+                <div className="btn-row">
+                  {zones.map((n) => (
+                    <button
+                      key={n.id}
+                      className="btn btn-sm"
+                      disabled={!actor.hp || !m.active}
+                      onClick={() => act(() => m.move(actor, n.zone.x, n.zone.y))}
+                    >
+                      {n.zone.name} · {Math.min(actor.zones[n.id] ?? 0, n.zone.seconds)}/{n.zone.seconds}{' '}
+                      s
+                    </button>
+                  ))}
+                  <button className="btn btn-sm" onClick={() => act(() => m.move(actor, null, null))}>
+                    Sortir
+                  </button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </fieldset>
+      {actor && (
+        <>
+          <h3>Affichage de {actor.name}</h3>
+          {Object.entries(actor.hud).map(([id, text]) => (
+            <div className="hud" key={id}>
+              <small>{id}</small> {m.format(text, actor)}
+            </div>
+          ))}
+          <code>
+            {Object.entries(m.values(actor))
+              .map(([k, v]) => k + ' = ' + v)
+              .join(' · ')}
+          </code>
+        </>
       )}
+      <h3>Journal des événements</h3>
+      <div className="journal">
+        {m.log.map((line, i) => (
+          <div key={i}>{line}</div>
+        ))}
+      </div>
     </section>
   );
 }

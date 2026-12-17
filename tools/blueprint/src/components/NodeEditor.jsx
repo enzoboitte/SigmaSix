@@ -19,6 +19,8 @@
  * via `normalizeBlueprint` du schéma.
  */
 
+import { EventFields, Tests } from './Conditions.jsx';
+import { METRICS } from '../match.js';
 import { useMemo } from 'react';
 import {
   NODE_TYPES,
@@ -35,6 +37,7 @@ import {
 
 /** Libellés français des types de nœuds. */
 export const NODE_TYPE_LABELS = Object.freeze({
+  event: 'Événement',
   [NODE_TYPES.START]: 'Début',
   [NODE_TYPES.CONDITION]: 'Condition',
   [NODE_TYPES.ACTION]: 'Action',
@@ -43,6 +46,8 @@ export const NODE_TYPE_LABELS = Object.freeze({
 
 /** Libellés français des métriques de condition. */
 export const METRIC_LABELS = Object.freeze({
+  ...METRICS,
+  variable: 'Variable',
   kills: 'Joueurs tués (kills)',
   deaths: 'Morts (deaths)',
   days: 'Jours (days)',
@@ -53,6 +58,10 @@ export const METRIC_LABELS = Object.freeze({
 
 /** Libellés français des actions connues. */
 export const ACTION_LABELS = Object.freeze({
+  setVariable: 'Définir une variable',
+  addVariable: 'Modifier une variable de…',
+  showText: 'Afficher un texte UI',
+  hideText: 'Masquer un texte UI',
   killPlayer: 'Tuer des joueurs',
   eliminatePlayer: 'Éliminer des joueurs',
   revivePlayer: 'Ressusciter',
@@ -70,6 +79,8 @@ export const ACTION_LABELS = Object.freeze({
 
 /** Libellés français des cibles d'action. */
 export const TARGET_LABELS = Object.freeze({
+  actor: 'Joueur actif',
+  victim: 'Victime',
   random: 'Aléatoire',
   all: 'Tous',
   alive: 'Vivants',
@@ -100,7 +111,6 @@ const BOUNDS = Object.freeze({
   kills: LIMITS.kills,
   deaths: LIMITS.deaths,
   days: LIMITS.days,
-  playersAlive: LIMITS.players,
 });
 
 /**
@@ -111,6 +121,7 @@ const BOUNDS = Object.freeze({
  * @returns {{min: string, max: string}} libellés des deux bornes
  */
 export function boundLabels(metric) {
+  if (['variable', 'remaining'].includes(metric)) return { min: 'Minimum', max: 'Maximum' };
   if (metric === 'score') return { min: 'Score min', max: 'Score max' };
   if (metric === 'roundTime') return { min: 'Temps min (s)', max: 'Temps max (s)' };
   if (metric === 'days') {
@@ -185,7 +196,7 @@ function NumberField({ id, label, value, min, max, onValue, disabled = false }) 
  * @param {boolean} [props.disabled] désactive tous les champs
  * @returns {JSX.Element}
  */
-export default function NodeEditor({ node, onChange, disabled = false }) {
+export default function NodeEditor({ bp, node, onChange, disabled = false }) {
   const metric = node?.condition?.metric ?? CONDITION_METRICS[0];
   const bounds = BOUNDS[metric] ?? conditionBounds(metric);
   const labels = useMemo(() => boundLabels(metric), [metric]);
@@ -215,11 +226,12 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
     const nextType = event.target.value;
     if (!NODE_TYPE_LIST.includes(nextType)) return;
     const patch = { type: nextType };
+    if (nextType === 'event') patch.event = 'kill';
     if (nextType === NODE_TYPES.CONDITION && !node.condition) {
       patch.condition = { metric: CONDITION_METRICS[0], min: null, max: null };
     }
     if (nextType === NODE_TYPES.ACTION && !(Array.isArray(node.actions) && node.actions.length)) {
-      patch.actions = [createAction(ACTION_TYPES[0])];
+      patch.actions = [createAction('broadcastMessage')];
     }
     emit(patch);
   };
@@ -231,6 +243,9 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
     emit({
       condition: {
         metric: nextMetric,
+        ...(node.condition.tests ? { tests: node.condition.tests, mode: node.condition.mode } : {}),
+        ...(nextMetric === 'variable' ? { variable: bp.variables[0]?.name ?? '' } : {}),
+        ...(nextMetric === 'state' ? { state: bp.rules.playing } : {}),
         min: null,
         max: null,
       },
@@ -241,7 +256,7 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
   const handleBoundChange = (bound) => (value) => {
     emit({
       condition: {
-        metric,
+        ...node.condition,
         min: bound === 'min' ? value : (node.condition?.min ?? null),
         max: bound === 'max' ? value : (node.condition?.max ?? null),
       },
@@ -256,7 +271,7 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
 
   const addAction = () => {
     if (actions.length >= maxActions) return;
-    emitActions([...actions, createAction(ACTION_TYPES[0])]);
+    emitActions([...actions, createAction('broadcastMessage')]);
   };
 
   const removeAction = (index) => {
@@ -275,10 +290,16 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
   const changeActionType = (index, nextType) => {
     if (!ACTION_TYPES.includes(nextType)) return;
     const fresh = createAction(nextType);
+    if ('state' in fresh) fresh.state = bp.rules.playing;
+    if ('variable' in fresh) fresh.variable = bp.variables[0]?.name ?? '';
+    if ('element' in fresh) fresh.element = bp.ui?.labels[0]?.id ?? '';
+
     const prev = actions[index] ?? {};
     for (const param of ACTION_PARAMS[nextType] ?? []) {
       if (prev[param] !== undefined && prev[param] !== null) fresh[param] = prev[param];
     }
+    if (['showText', 'hideText'].includes(nextType) && !['showText', 'hideText'].includes(prev.type))
+      fresh.target = 'all';
     emitActions(actions.map((a, i) => (i === index ? fresh : a)));
   };
 
@@ -303,28 +324,47 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
         />
       );
     }
-    if (param === 'target' || param === 'state') {
-      const options = param === 'target' ? TARGETS : GAME_STATES;
-      const optionLabels = param === 'target' ? TARGET_LABELS : GAME_STATE_LABELS;
+    const set = (value) => updateActionParam(index, param, value);
+    if (['state', 'value'].includes(param))
       return (
-        <div className="field" key={param}>
-          <label className="field-label" htmlFor={id}>
-            {param === 'target' ? 'Cible' : 'État'}
-          </label>
-          <select
-            id={id}
-            className="select"
-            value={action[param] ?? options[0]}
-            onChange={(e) => updateActionParam(index, param, e.target.value)}
-            disabled={disabled}
-          >
+        <label className="field" key={param}>
+          {param === 'state'
+            ? 'État libre'
+            : action.type === 'addVariable'
+              ? 'Variation (+ ou −)'
+              : 'Valeur'}
+          <input
+            className="input"
+            list={param === 'state' ? 'states' : undefined}
+            value={String(action[param])}
+            onChange={(e) => set(e.target.value)}
+          />
+        </label>
+      );
+    if (['target', 'variable', 'element'].includes(param)) {
+      const options =
+        param === 'target'
+          ? TARGETS
+          : param === 'variable'
+            ? bp.variables.map((v) => v.name)
+            : (bp.ui?.labels.map((l) => l.id) ?? []);
+      return (
+        <label className="field" key={param}>
+          {{ target: 'Cible', variable: 'Variable', element: 'Texte UI' }[param]}
+          <select className="select" value={action[param]} onChange={(e) => set(e.target.value)}>
+            <option value="">Choisir…</option>
             {options.map((o) => (
-              <option key={o} value={o}>
-                {optionLabels[o] ?? o}
+              <option value={o} key={o}>
+                {param === 'target' ? TARGET_LABELS[o] : o}
               </option>
             ))}
           </select>
-        </div>
+          {!options.length && (
+            <small>
+              {param === 'element' ? 'Importez un écran' : 'Ajoutez une variable'} dans Partie.
+            </small>
+          )}
+        </label>
       );
     }
     if (param === 'item' || param === 'message') {
@@ -338,11 +378,26 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
             className="input"
             type="text"
             value={action[param] ?? ''}
-            placeholder={param === 'item' ? "Nom de l'objet" : 'Texte affiché à tous'}
+            placeholder={
+              param === 'item'
+                ? "Nom de l'objet"
+                : action.type === 'showText'
+                  ? 'Texte du Label par défaut'
+                  : 'Message à tous'
+            }
             maxLength={param === 'item' ? 60 : 200}
             onChange={(e) => updateActionParam(index, param, e.target.value)}
             disabled={disabled}
           />
+          {param === 'message' && (
+            <div className="tokens">
+              {[...Object.keys(METRICS), ...bp.variables.map((v) => v.name)].map((k) => (
+                <button key={k} onClick={() => set(action.message + '{' + k + '}')}>
+                  {'{' + k + '}'}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       );
     }
@@ -359,7 +414,17 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
       </div>
 
       <div className="card-body">
-        {/* --- Type --- */}
+        <datalist id="states">
+          {[
+            bp.rules.waiting,
+            bp.rules.starting,
+            bp.rules.playing,
+            bp.rules.finished,
+            ...GAME_STATES,
+          ].map((s, i) => (
+            <option key={i} value={s} />
+          ))}
+        </datalist>
         <div className="field">
           <label className="field-label" htmlFor="node-editor-type">
             Type
@@ -373,10 +438,11 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
           >
             {NODE_TYPE_LIST.map((t) => (
               <option key={t} value={t}>
-                {NODE_TYPE_LABELS[t]} ({t})
+                {NODE_TYPE_LABELS[t]}
               </option>
             ))}
           </select>
+          <small>Changer le type détache les liens de ce nœud.</small>
         </div>
 
         {/* --- Libellé --- */}
@@ -396,7 +462,7 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
           />
         </div>
 
-        {/* --- Champs selon le type --- */}
+        {type === 'event' && <EventFields {...{ node, emit }} />}
         {type === NODE_TYPES.CONDITION && (
           <>
             <div className="field">
@@ -418,32 +484,54 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
               </select>
             </div>
 
-            <div className="field-inline">
-              <NumberField
-                id="node-editor-min"
-                label={labels.min}
-                value={node.condition?.min ?? null}
-                min={bounds.min}
-                max={bounds.max}
-                onValue={handleBoundChange('min')}
-                disabled={disabled}
-              />
-              <NumberField
-                id="node-editor-max"
-                label={labels.max}
-                value={node.condition?.max ?? null}
-                min={bounds.min}
-                max={bounds.max}
-                onValue={handleBoundChange('max')}
-                disabled={disabled}
-              />
-            </div>
-
-            <p className="field-hint">
-              Le nœud passe par l'arête « true » si la métrique est comprise
-              entre {labels.min.toLowerCase()} et {labels.max.toLowerCase()} ;
-              sinon par l'arête « false ». Laissez vide pour ne pas borner.
-            </p>
+            {metric === 'variable' && (
+              <label className="field">
+                Variable
+                <select
+                  className="select"
+                  value={node.condition.variable}
+                  onChange={(e) => emit({ condition: { ...node.condition, variable: e.target.value } })}
+                >
+                  <option value="">Choisir…</option>
+                  {bp.variables.map((v) => (
+                    <option key={v.name}>{v.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {metric === 'state' ? (
+              <label className="field">
+                État attendu
+                <input
+                  className="input"
+                  list="states"
+                  value={node.condition.state}
+                  onChange={(e) => emit({ condition: { ...node.condition, state: e.target.value } })}
+                />
+              </label>
+            ) : (
+              <div className="field-inline">
+                <NumberField
+                  id="node-editor-min"
+                  label={labels.min}
+                  value={node.condition?.min ?? null}
+                  min={bounds.min}
+                  max={bounds.max}
+                  onValue={handleBoundChange('min')}
+                  disabled={disabled}
+                />
+                <NumberField
+                  id="node-editor-max"
+                  label={labels.max}
+                  value={node.condition?.max ?? null}
+                  min={bounds.min}
+                  max={bounds.max}
+                  onValue={handleBoundChange('max')}
+                  disabled={disabled}
+                />
+              </div>
+            )}
+            <Tests condition={node.condition} {...{ bp, emit }} />
           </>
         )}
 
@@ -531,8 +619,8 @@ export default function NodeEditor({ node, onChange, disabled = false }) {
 
         {(type === NODE_TYPES.START || type === NODE_TYPES.END) && (
           <p className="field-hint">
-            Ce type de nœud n'a pas de champs supplémentaires : il marque le
-            point d'entrée (start) ou de sortie (end) du mini-jeu.
+            Ce type de nœud n'a pas de champs supplémentaires : il marque le point d'entrée (start) ou de
+            sortie (end) du mini-jeu.
           </p>
         )}
       </div>

@@ -7,7 +7,10 @@ use std::rc::Rc;
 use raylib::ffi::{self, Color, KeyboardKey};
 use sigma_ecs::{Entity, Registry};
 
-use crate::components::{LocalPlayer, Magazine, Player, Projectile, Rigidbody, Transform2D, Weapon};
+use crate::components::{
+    Inventory, LocalPlayer, Magazine, Player, Projectile, Rigidbody, Transform2D, Weapon,
+    WeaponState,
+};
 use crate::core::input;
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
@@ -26,24 +29,37 @@ const YELLOW: Color = Color
 fn key(k: KeyboardKey) -> i32
 { k as i32 }
 
+/// Directions of the projectiles of one shot, in degrees: evenly spread over a
+/// `spread`-degree cone centred on `aim` (just `aim` for a single projectile).
+fn pellet_angles(aim: f32, pellets: i32, spread: f32) -> impl Iterator<Item = f32>
+{
+    let n = pellets.max(1);
+    (0..n).map(move |i| {
+        if n == 1
+        { aim }
+        else
+        { aim - spread / 2.0 + spread * i as f32 / (n - 1) as f32 }
+    })
+}
+
 /// Advances the weapon by one physics step and returns true when a shot must be fired.
 /// A press starts a burst of `burst_size` shots, `1 / fire_rate` apart, that keeps going
 /// even if the trigger is released; the next burst can start `burst_delay` after it ends.
-fn tick_weapon(w: &mut Weapon, dt: f32, fire: bool, ammo: i32) -> bool
+fn tick_weapon(w: &Weapon, s: &mut WeaponState, dt: f32, fire: bool, ammo: i32) -> bool
 {
-    w.cooldown = (w.cooldown - dt).max(0.0);
+    s.cooldown = (s.cooldown - dt).max(0.0);
     if ammo <= 0
     {
-        w.burst_left = 0;
+        s.burst_left = 0;
         return false;
     }
-    if w.burst_left == 0 && fire && w.cooldown <= 0.0
-    { w.burst_left = w.burst_size.max(1); }
-    if w.burst_left == 0 || w.cooldown > 0.0
+    if s.burst_left == 0 && fire && s.cooldown <= 0.0
+    { s.burst_left = w.burst_size.max(1); }
+    if s.burst_left == 0 || s.cooldown > 0.0
     { return false; }
 
-    w.burst_left -= 1;
-    w.cooldown = if w.burst_left > 0
+    s.burst_left -= 1;
+    s.cooldown = if s.burst_left > 0
     {
         // fire_rate <= 0 means no delay between the shots of a burst.
         if w.fire_rate > 0.0
@@ -62,8 +78,8 @@ pub struct PlayerControlSystem
 {
     pub camera:     Option<Rc<RefCell<SceneCamera>>>,
     fire_requested: HashSet<Entity>,
-    /// Local player's rounds at the previous draw, to detect its shots.
-    last_rounds:    Option<i32>,
+    /// Local player's (active slot, rounds) at the previous draw, to detect its shots.
+    last_rounds:    Option<(usize, i32)>,
 }
 
 impl PlayerControlSystem
@@ -100,12 +116,9 @@ impl System for PlayerControlSystem
         for e in r.entities_with::<Player>()
         {
             let down = |k: KeyboardKey| input::is_key_down(r, e, key(k));
-            let dx   = ((down(KeyboardKey::KEY_RIGHT) || down(KeyboardKey::KEY_D)) as i32
-                - (down(KeyboardKey::KEY_LEFT) || down(KeyboardKey::KEY_A)) as i32)
-                as f32;
-            let dy = ((down(KeyboardKey::KEY_DOWN) || down(KeyboardKey::KEY_S)) as i32
-                - (down(KeyboardKey::KEY_UP) || down(KeyboardKey::KEY_W)) as i32)
-                as f32;
+            // Game keys (rebindable in the settings, see core::keybinds).
+            let dx   = (down(KeyboardKey::KEY_D) as i32 - down(KeyboardKey::KEY_A) as i32) as f32;
+            let dy   = (down(KeyboardKey::KEY_S) as i32 - down(KeyboardKey::KEY_W) as i32) as f32;
             let fire = self.fire_requested.remove(&e);
             if !r.has::<Rigidbody>(e) || !r.has::<Transform2D>(e)
             { continue; }
@@ -120,51 +133,57 @@ impl System for PlayerControlSystem
             tr.angle  = (mouse.y - tr.y).atan2(mouse.x - tr.x).to_degrees();
 
             // Unarmed entities still move and aim, they just cannot fire.
-            if !r.has::<Weapon>(e) || !r.has::<Magazine>(e)
+            if !r.has::<Weapon>(e) || !r.has::<Magazine>(e) || !r.has::<WeaponState>(e)
             { continue; }
 
-            // Untracked reads: `get` marks the component changed and would resend it every tick.
-            let ammo = r.get_untracked::<Magazine>(e).current;
-            let idle = {
-                let w = r.get_untracked::<Weapon>(e);
-                w.cooldown <= 0.0 && w.burst_left == 0
-            };
-            if idle && !fire
-            { continue; }
-
-            let (shoot, weapon) = {
-                let w = r.get::<Weapon>(e);
-                (tick_weapon(w, dt, fire, ammo), *w)
-            };
+            // Untracked reads: `get` marks the component changed and would resend it.
+            let weapon = *r.get_untracked::<Weapon>(e);
+            let mag    = *r.get_untracked::<Magazine>(e);
+            // No shot while reloading (seen by tick_weapon as an empty magazine), except
+            // per-round weapons, which fire the rounds already loaded.
+            let ammo   = if mag.reloading && !weapon.reload_per_round
+            { 0 }
+            else
+            { mag.current };
+            // WeaponState is not replicated, so a tracked write costs no traffic.
+            let shoot = tick_weapon(&weapon, r.get::<WeaponState>(e), dt, fire, ammo);
 
             if shoot
             {
                 const PROJECTILE_SPEED: f32 = 600.0;
 
-                let src = *r.get::<Transform2D>(e);
-                let p   = make_projectile(r, src.x, src.y, 8.0, 8.0, YELLOW);
-                r.add(
-                    p,
-                    Transform2D
-                    {
-                        x:     src.x,
-                        y:     src.y,
-                        angle: src.angle,
-                        z:     layers::PROJECTILE,
-                    },
-                );
-                r.add(
-                    p,
-                    Projectile
-                    {
-                        speed:  PROJECTILE_SPEED,
-                        life:   weapon.range / PROJECTILE_SPEED,
-                        owner:  e,
-                        damage: weapon.damage,
-                    },
-                );
+                let src  = *r.get::<Transform2D>(e);
+                let size = weapon.projectile_size;
+                for angle in pellet_angles(src.angle, weapon.pellets, weapon.spread)
+                {
+                    let p = make_projectile(r, src.x, src.y, size, size, YELLOW);
+                    r.add(
+                        p,
+                        Transform2D
+                        {
+                            x: src.x,
+                            y: src.y,
+                            angle,
+                            z: layers::PROJECTILE,
+                        },
+                    );
+                    r.add(
+                        p,
+                        Projectile
+                        {
+                            speed:  PROJECTILE_SPEED,
+                            life:   weapon.range / PROJECTILE_SPEED,
+                            owner:  e,
+                            damage: weapon.damage,
+                        },
+                    );
+                }
 
-                r.get::<Magazine>(e).current -= 1;
+                // One round per shot, whatever the pellet count; firing stops a reload.
+                let mag       = r.get::<Magazine>(e);
+                mag.current  -= 1;
+                mag.reloading = false;
+                r.get::<WeaponState>(e).reload_left = 0.0;
             }
         }
     }
@@ -176,11 +195,12 @@ impl System for PlayerControlSystem
         {
             // Draw runs only where the game is displayed (client or solo), unlike
             // fixed_update which runs on the server: shake here so the shooter sees it.
-            // shortcut: any drop of rounds counts as a shot, revisit when weapon switching lands.
-            let rounds = r.try_get_untracked::<Magazine>(e).map(|m| m.current);
-            if let (Some(now), Some(before)) = (rounds, self.last_rounds)
+            // A shot = fewer rounds with the same weapon in hand (switching is not a shot).
+            let slot   = r.try_get_untracked::<Inventory>(e).map_or(0, |i| i.active_slot);
+            let rounds = r.try_get_untracked::<Magazine>(e).map(|m| (slot, m.current));
+            if let (Some((slot, now)), Some((prev_slot, before))) = (rounds, self.last_rounds)
             {
-                if now < before
+                if slot == prev_slot && now < before
                 {
                     if let Some(cam) = &self.camera
                     { cam.borrow_mut().add_shake(0.5); }
@@ -213,38 +233,51 @@ mod tests
     #[test]
     fn burst_fires_burst_size_shots_then_waits_burst_delay()
     {
-        let mut w = Weapon
+        let w = Weapon
         {
             fire_rate: 10.0,
             burst_size: 3,
             burst_delay: 1.0,
             ..Weapon::default()
         };
+        let mut s = WeaponState::default();
         // dt = 0.1: shots 0.1 s apart inside a burst, then 1 s of pause.
-        let fired: Vec<usize> = (0..14).filter(|_| tick_weapon(&mut w, 0.1, true, 100)).collect();
+        let fired: Vec<usize> = (0..14)
+            .filter(|_| tick_weapon(&w, &mut s, 0.1, true, 100))
+            .collect();
         assert_eq!(fired, vec![0, 1, 2, 12, 13]);
     }
 
     #[test]
     fn burst_finishes_after_trigger_release()
     {
-        let mut w = Weapon
+        let w = Weapon
         {
             fire_rate: 10.0,
             burst_size: 3,
             ..Weapon::default()
         };
-        assert!(tick_weapon(&mut w, 0.1, true, 100));
-        assert!(tick_weapon(&mut w, 0.1, false, 100));
-        assert!(tick_weapon(&mut w, 0.1, false, 100));
-        assert!(!tick_weapon(&mut w, 0.1, false, 100));
+        let mut s = WeaponState::default();
+        assert!(tick_weapon(&w, &mut s, 0.1, true, 100));
+        assert!(tick_weapon(&w, &mut s, 0.1, false, 100));
+        assert!(tick_weapon(&w, &mut s, 0.1, false, 100));
+        assert!(!tick_weapon(&w, &mut s, 0.1, false, 100));
+    }
+
+    #[test]
+    fn pellets_spread_evenly_around_aim()
+    {
+        let a: Vec<f32> = pellet_angles(90.0, 5, 40.0).collect();
+        assert_eq!(a, vec![70.0, 80.0, 90.0, 100.0, 110.0]);
+        assert_eq!(pellet_angles(90.0, 1, 40.0).collect::<Vec<_>>(), vec![90.0]);
+        assert_eq!(pellet_angles(90.0, 0, 40.0).count(), 1);
     }
 
     #[test]
     fn no_shot_without_ammo()
     {
-        let mut w = Weapon::default();
-        assert!(!tick_weapon(&mut w, 0.1, true, 0));
-        assert_eq!(w.burst_left, 0);
+        let mut s = WeaponState::default();
+        assert!(!tick_weapon(&Weapon::default(), &mut s, 0.1, true, 0));
+        assert_eq!(s.burst_left, 0);
     }
 }

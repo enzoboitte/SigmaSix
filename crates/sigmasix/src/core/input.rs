@@ -7,6 +7,7 @@ use nbnetv2::{InputAction, InputDevice};
 use raylib::ffi;
 use sigma_ecs::{Entity, InputQuery, InputValue, Registry};
 
+use crate::core::keybinds;
 use crate::scene::camera::SceneCamera;
 
 fn gamepad_code(gamepad: i32, low: i32) -> i32
@@ -77,7 +78,7 @@ fn to_vec2(v: InputValue) -> ffi::Vector2
 
 pub fn is_key_pressed(r: &Registry, e: Entity, key: i32) -> bool
 {
-    let local = unsafe { ffi::IsKeyPressed(key) };
+    let local = unsafe { ffi::IsKeyPressed(keybinds::physical_key(key)) };
     query_button(
         r,
         e,
@@ -91,7 +92,7 @@ pub fn is_key_pressed(r: &Registry, e: Entity, key: i32) -> bool
 
 pub fn is_key_pressed_repeat(r: &Registry, e: Entity, key: i32) -> bool
 {
-    let local = unsafe { ffi::IsKeyPressedRepeat(key) };
+    let local = unsafe { ffi::IsKeyPressedRepeat(keybinds::physical_key(key)) };
     query_button(
         r,
         e,
@@ -105,13 +106,13 @@ pub fn is_key_pressed_repeat(r: &Registry, e: Entity, key: i32) -> bool
 
 pub fn is_key_down(r: &Registry, e: Entity, key: i32) -> bool
 {
-    let local = unsafe { ffi::IsKeyDown(key) };
+    let local = unsafe { ffi::IsKeyDown(keybinds::physical_key(key)) };
     query_button(r, e, InputDevice::Keyboard, InputAction::Down, key, local).button
 }
 
 pub fn is_key_released(r: &Registry, e: Entity, key: i32) -> bool
 {
-    let local = unsafe { ffi::IsKeyReleased(key) };
+    let local = unsafe { ffi::IsKeyReleased(keybinds::physical_key(key)) };
     query_button(
         r,
         e,
@@ -125,7 +126,7 @@ pub fn is_key_released(r: &Registry, e: Entity, key: i32) -> bool
 
 pub fn is_key_up(r: &Registry, e: Entity, key: i32) -> bool
 {
-    let local = unsafe { ffi::IsKeyUp(key) };
+    let local = unsafe { ffi::IsKeyUp(keybinds::physical_key(key)) };
     query_button(r, e, InputDevice::Keyboard, InputAction::Up, key, local).button
 }
 

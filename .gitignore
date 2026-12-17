@@ -28,3 +28,6 @@ compile_commands.json
 
 # Rust
 /target
+
+# Réglages et serveurs du joueur (écrits par le jeu)
+/user/

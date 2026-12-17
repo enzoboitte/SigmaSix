@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { template, readScreen } from '../src/match.js';
+import { Match } from '../src/simulation.js';
+import { validateBlueprint, normalizeBlueprint } from '../src/blueprintSchema.js';
+import { parse, dump } from '../src/yaml.js';
+
+function setup(bp, n = 2) {
+  const m = new Match(bp);
+  for (let i = 0; i < n; i++) m.join();
+  m.tick(m.remaining);
+  return m;
+}
+
+test('le décompte est annulé sous le minimum, raccourci sans être rallongé et le plafond est respecté', () => {
+  const bp = template();
+  Object.assign(bp.rules, { max: 4, fastAt: 3, starting: 'prêts', playing: 'combat' });
+  const m = new Match(bp);
+  m.join();
+  const p = m.join();
+  m.tick(7);
+  assert.equal(m.remaining, 23);
+  m.leave(p);
+  assert.equal(m.state, 'waiting');
+  m.join();
+  assert.equal(m.state, 'prêts');
+  assert.equal(m.remaining, 30);
+  m.join();
+  assert.equal(m.remaining, 5);
+  m.tick(3);
+  m.join();
+  m.join();
+  assert.equal(m.players.length, 4);
+  assert.equal(m.remaining, 2);
+  m.tick(2);
+  assert.equal(m.state, 'combat');
+  assert.equal(m.roundTime, 0);
+});
+
+test('la prime revient au tueur et le dernier survivant gagne', () => {
+  const m = setup(template(), 5);
+  const [a, b, c, d, e] = m.players;
+  for (const p of [b, c, d, e]) {
+    m.damage(p, 100, a);
+    m.run();
+  }
+  assert.equal(a.kills, 4);
+  assert.equal(a.score, 10);
+  assert.equal(b.score, 0);
+  assert.equal(m.variables.bonus, 1);
+  assert.equal(m.winner, 'J1');
+  assert.equal(m.state, 'finished');
+});
+
+test('capture continue, sortie, nouvelle entrée et progression individuelle', () => {
+  const m = setup(template('capture'));
+  const [a, b] = m.players;
+  m.move(a, 450, 300);
+  m.tick(4);
+  m.move(a, 451, 300);
+  m.move(a, 410, 300);
+  m.tick(4);
+  assert.equal(a.score, 0);
+  m.tick(6);
+  assert.equal(a.score, 10);
+  for (let i = 0; i < 2; i++) {
+    m.move(a, null, null);
+    m.move(a, 400, 300);
+    m.tick(5);
+  }
+  assert.equal(a.score, 30);
+  assert.equal(b.score, 0);
+  assert.equal(m.winner, 'J1');
+});
+
+test('import UI imbriquée, variables, pause de branche et texte dynamique', () => {
+  const bp = template();
+  bp.ui = readScreen(
+    'Elements:\n  - Type: Panel\n    Children:\n      - Type: Label\n        Id: status\n        Text: "{score} points"',
+    'hud.yml',
+  );
+  bp.nodes.find((n) => n.id === 'welcome').actions = [
+    { type: 'wait', amount: 3 },
+    { type: 'setVariable', variable: 'bonus', value: 7 },
+    {
+      type: 'showText',
+      element: 'status',
+      target: 'all',
+      message: '{player} · {state} · {bonus} · {roundTime}',
+    },
+  ];
+  assert.deepEqual(validateBlueprint(bp), []);
+  const m = setup(bp);
+  const p = m.players[1];
+  m.tick(2);
+  assert.deepEqual(p.hud, {});
+  m.tick(2);
+  assert.equal(m.format(p.hud.status, p), 'J2 · playing · 7 · 4');
+  m.action({ type: 'hideText', element: 'status', target: 'all' }, {});
+  assert.deepEqual(p.hud, {});
+});
+
+test('conditions composées ET, OU, variables et états libres', () => {
+  const m = setup(template());
+  m.action({ type: 'setGameState', state: 'overtime' }, {});
+  const c = {
+    metric: 'state',
+    state: 'overtime',
+    tests: [{ key: 'bonus', op: '≥', value: '{players}' }],
+    mode: 'all',
+  };
+  assert.equal(m.condition(c), false);
+  c.mode = 'any';
+  assert.equal(m.condition(c), true);
+  assert.equal(m.condition({ metric: 'variable', variable: 'bonus', max: 0 }), true);
+});
+
+test('aller-retour YAML des modèles, libellés, identifiants et coordonnées', () => {
+  for (const mode of ['battle', 'capture', 'empty']) {
+    const bp = template(mode);
+    bp.rules.waiting = 'off';
+    bp.name = '123';
+    const obj = parse(dump(bp));
+    assert.deepEqual(validateBlueprint(obj), []);
+    assert.deepEqual(normalizeBlueprint(obj), bp);
+  }
+  assert.equal(normalizeBlueprint({ edges: [{ label: false }] }).edges[0].label, 'false');
+});
+
+test('références invalides, zone et seuil hors limites', () => {
+  const bp = template('capture');
+  bp.rules.fastAt = 10;
+  bp.nodes.find((n) => n.zone).zone.seconds = 0;
+  bp.nodes
+    .find((n) => n.id === 'points')
+    .actions.push({ type: 'showText', element: 'unknown', message: '{absent}', target: 'actor' });
+  assert.equal(validateBlueprint(bp).length, 4);
+});
+
+test('la simulation interrompt une boucle immédiate', () => {
+  const bp = template();
+  bp.edges.push({ from: 'welcome', to: 'welcome' });
+  assert.throws(() => setup(bp), /Boucle/);
+});
