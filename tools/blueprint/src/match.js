@@ -124,8 +124,8 @@ export function template(mode = 'battle') {
       {
         id: 'streak',
         type: 'condition',
-        label: 'Trois éliminations ?',
-        condition: { metric: 'kills', min: 3, max: 3 },
+        label: 'Palier de kills',
+        condition: { metric: 'killsEvery', every: 3, min: null, max: null },
       },
       action(
         'reward',

@@ -63,7 +63,7 @@ impl Display
     fn push(&mut self, kind: u8, file: &str, id: &str, text: &str) -> io::Result<()>
     {
         let mut w = PacketWriter::new();
-        if !w.write_bytes(b"SBP1")
+        if !w.write_bytes(crate::display::MAGIC)
             || !w.write_u8(kind)
             || !w.write_string(file)
             || !w.write_string(id)

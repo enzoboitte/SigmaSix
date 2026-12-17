@@ -15,3 +15,4 @@ sigma_ecs = { path = "../sigma_ecs" }
 sigma_yaml = { path = "../sigma_yaml" }
 sigma_ui = { path = "../sigma_ui" }
 nbnetv2 = { path = "../nbnetv2" }
+sigma_blueprint = { path = "../sigma_blueprint" }

@@ -83,7 +83,7 @@ export const EDGE_LABEL_LIST = Object.freeze([EDGE_LABELS.TRUE, EDGE_LABELS.FALS
 
 /** Métriques évaluables par un nœud de type `condition`. */
 export const CONDITION_METRICS = Object.freeze([
-  'kills',
+  'kills', 'killsEvery',
   'deaths',
   'days',
   'playersAlive',
@@ -351,7 +351,7 @@ function normalizeNode(raw, index, custom) {
     const min = toOptionalInt(rawCond.min, bounds.min, bounds.max);
     const max = toOptionalInt(rawCond.max, bounds.min, bounds.max);
     node.condition = { metric, min, max };
-    for (const key of ['variable', 'state', 'tests', 'mode']) {
+    for (const key of ['variable', 'state', 'tests', 'mode', 'every']) {
       if (key in rawCond) node.condition[key] = rawCond[key];
     }
   }
@@ -574,6 +574,9 @@ export function validateBlueprint(obj) {
             `${where} : métrique inconnue « ${JSON.stringify(cond.metric)} » ` +
               `(connues : ${CONDITION_METRICS.join(', ')}).`,
           );
+        }
+        if (cond.metric === 'killsEvery' && (!Number.isInteger(cond.every) || cond.every < 1 || cond.every > 9999)) {
+          err(where + ' — intervalle de kills attendu entre 1 et 9 999.');
         }
         const bounds = conditionBounds(cond.metric);
         for (const bound of ['min', 'max']) {

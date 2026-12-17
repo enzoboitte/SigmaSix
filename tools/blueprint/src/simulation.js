@@ -76,7 +76,7 @@ export class Match {
   emit(event, actor, victim) {
     for (const n of this.bp.nodes) {
       if (event === 'start' ? n.type === 'start' : n.type === 'event' && n.event === event)
-        this.schedule(n, { actor, victim });
+        this.schedule(n, { actor, victim, killCount: event === 'kill' ? actor.kills : undefined });
     }
   }
   schedule(node, ctx, index = 0, delay = 0) {
@@ -274,10 +274,11 @@ export class Match {
       }
     }
   }
-  condition(c, actor) {
+  condition(c, actor, killCount = actor?.kills) {
     const v = this.values(actor);
     const x = v[c.metric === 'variable' ? c.variable : c.metric];
     const main =
+      c.metric === 'killsEvery' ? killCount > 0 && killCount % c.every === 0 :
       c.metric === 'state'
         ? x === c.state
         : (c.min == null || x >= c.min) && (c.max == null || x <= c.max);
@@ -302,7 +303,7 @@ export class Match {
         continue;
       }
       let branch = null;
-      if (node.type === 'condition') branch = String(this.condition(node.condition, ctx.actor));
+      if (node.type === 'condition') branch = String(this.condition(node.condition, ctx.actor, ctx.killCount));
       this.note((node.label || node.id) + (branch ? (branch === 'true' ? ' · vrai' : ' · faux') : ''));
       if (node.type === 'action') {
         let paused = false;

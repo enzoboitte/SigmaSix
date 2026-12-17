@@ -4,6 +4,8 @@ Moteur de mini-jeux côté serveur pour les YAML v1 exportés par `tools/bluepri
 
 ## Branchement dans SigmaSix
 
+Déjà fait : lancer `game host [port] [regles.yml]` (ordre libre). Sans fichier, le serveur tourne sans règles Blueprint. Les étapes ci-dessous décrivent ce branchement.
+
 Dans les dépendances de `crates/sigmasix/Cargo.toml`, ajouter
 
 ```toml

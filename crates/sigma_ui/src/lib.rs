@@ -654,6 +654,7 @@ pub struct Screen
 {
     pub visible: bool,
     pub root:    Element,
+    labels_only: bool,
     dir:         String,
     reference:   Vector2,
     offset:      Vector2,
@@ -673,6 +674,7 @@ impl Default for Screen
         {
             visible:    true,
             root:       Element::default(),
+            labels_only: false,
             dir:        String::new(),
             reference:  Vector2 { x: 0.0, y: 0.0 },
             offset:     Vector2 { x: 0.0, y: 0.0 },
@@ -708,8 +710,21 @@ impl Screen
     }
 
     pub fn load(&mut self, path: &str) -> Result<(), String>
+    { self.load_inner(path, false) }
+
+    /// Passive overlay: keep the original layout tree and named styles, but never
+    /// apply a global theme, activate a control or draw a label until explicitly shown.
+    pub fn label_overlay(path: &str) -> Result<Self, String>
+    {
+        let mut screen = Self::default();
+        screen.load_inner(path, true)?;
+        Ok(screen)
+    }
+
+    fn load_inner(&mut self, path: &str, labels_only: bool) -> Result<(), String>
     {
         let doc  = sigma_yaml::load_file(path)?;
+        self.labels_only = labels_only;
         self.dir = dir_of(path);
         self.root = Element
         {
@@ -724,6 +739,15 @@ impl Screen
         {
             match key.as_str()
             {
+                "Theme" if labels_only => {}
+                "Styles" if labels_only =>
+                {
+                    // Scope declarations so that a server overlay cannot restyle the HUD.
+                    let mut scoped = Node::map();
+                    for (name, style) in node.keys().iter().zip(node.items())
+                    { *scoped.entry(&format!("{path}::{name}")) = style.clone(); }
+                    read_styles(&scoped, &self.dir);
+                }
                 "Styles" => read_styles(node, &self.dir),
                 "Theme" => apply_theme(node, &self.dir),
                 "Screen" =>
@@ -751,6 +775,19 @@ impl Screen
                     self.root.children.push(e);
                 }
             }
+        }
+        if labels_only
+        {
+            fn prepare(e: &mut Element, path: &str, styles: &Node)
+            {
+                if e.r#type == "Label"
+                { e.visible = false; }
+                if styles.has(&e.style)
+                { e.style = format!("{path}::{}", e.style); }
+                for child in &mut e.children
+                { prepare(child, path, styles); }
+            }
+            prepare(&mut self.root, path, doc.get("Styles"));
         }
         Ok(())
     }
@@ -796,6 +833,8 @@ impl Screen
         { unsafe { ffi::GetColor(tint) } }
         else
         { WHITE };
+        if self.labels_only && n.get("Children").size() == 0
+        { return e; }
         if e.r#type == "TextBox"
         {
             e.buffer = vec![0; n.get("MaxLength").as_int_or(64).max(0) as usize + 1];
@@ -808,7 +847,8 @@ impl Screen
             (e.tiles, e.grid) = parse_tiles(&n.get("Tiles").as_strings());
         }
         e.image = n.get("Image").as_string();
-        if !e.image.is_empty() && !self.textures.contains_key(&e.image)
+        if (!self.labels_only || e.cover || e.size.x <= 0.0 || e.size.y <= 0.0)
+            && !e.image.is_empty() && !self.textures.contains_key(&e.image)
         {
             let p   = cstr(&format!("{}{}", self.dir, e.image));
             let tex = unsafe { ffi::LoadTexture(p.as_ptr()) };
@@ -996,6 +1036,25 @@ impl Screen
     fn draw_area(&mut self, area: Rectangle, scale: f32, offset: Vector2)
     {
         self.offset = offset;
+
+        if self.labels_only
+        {
+            fn draw_labels(e: &Element, scale: f32)
+            {
+                if !e.visible
+                { return; }
+                let _style = StyleScope::new(e, scale);
+                if e.r#type == "Label" && !e.text.is_empty()
+                { unsafe { ffi::GuiLabel(e.bounds, cstr(&e.text).as_ptr()); } }
+                for child in &e.children
+                { draw_labels(child, scale); }
+            }
+            let ts = unsafe { ffi::GuiGetStyle(DEFAULT, TEXT_SIZE) };
+            G.with(|g| g.borrow_mut().text_size = ts);
+            layout(&mut self.root, area, scale, offset, &self.textures);
+            draw_labels(&self.root, scale);
+            return;
+        }
 
         let dropdown_open = self
             .late

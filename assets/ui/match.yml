@@ -1,0 +1,23 @@
+# Écran Blueprint utilisé par le modèle duel.yml.
+Screen:
+  Size: [640, 360]
+  Scale: Expand
+Styles:
+  MatchStatus:
+    TextSize: 14
+    TextColor: "#f6d891"
+    Align: Center
+    BorderWidth: 0
+Elements:
+  - Type: Container
+    Anchor: Top
+    Position: [0, 20]
+    Size: [300, 24]
+    Children:
+      - Type: Label
+        Id: status
+        Anchor: Center
+        Position: [0, 0]
+        Size: [300, 24]
+        Text: "{player} · {players}"
+        Style: MatchStatus

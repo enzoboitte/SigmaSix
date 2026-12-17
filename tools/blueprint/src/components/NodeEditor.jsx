@@ -49,6 +49,7 @@ export const METRIC_LABELS = Object.freeze({
   ...METRICS,
   variable: 'Variable',
   kills: 'Joueurs tués (kills)',
+  killsEvery: 'Tous les N kills',
   deaths: 'Morts (deaths)',
   days: 'Jours (days)',
   playersAlive: 'Joueurs vivants (playersAlive)',
@@ -243,6 +244,7 @@ export default function NodeEditor({ bp, node, onChange, disabled = false }) {
     emit({
       condition: {
         metric: nextMetric,
+        ...(nextMetric === 'killsEvery' ? { every: 3 } : {}),
         ...(node.condition.tests ? { tests: node.condition.tests, mode: node.condition.mode } : {}),
         ...(nextMetric === 'variable' ? { variable: bp.variables[0]?.name ?? '' } : {}),
         ...(nextMetric === 'state' ? { state: bp.rules.playing } : {}),
@@ -499,7 +501,15 @@ export default function NodeEditor({ bp, node, onChange, disabled = false }) {
                 </select>
               </label>
             )}
-            {metric === 'state' ? (
+            {metric === 'killsEvery' ? (
+              <>
+                <NumberField id="kill-interval" label="Nombre de kills par palier" min={1} max={9999}
+                  value={node.condition.every}
+                  onValue={every => emit({condition: {...node.condition, every}})} />
+                <p className="field-hint">Reliez l’événement Élimination à cette condition.
+                  {node.condition.every > 0 && ' Vrai à ' + [1,2,3].map(i=>i*node.condition.every).join(', ') + '… kills pour chaque joueur.'}</p>
+              </>
+            ) : metric === 'state' ? (
               <label className="field">
                 État attendu
                 <input

@@ -8,6 +8,7 @@ use sigma_ui::Screen;
 use crate::components::{AmmoType, Inventory, Magazine, Player, Weapon};
 use crate::core::system::System;
 use crate::net::local_player;
+use super::blueprint_ui::BlueprintUi;
 
 const ICONS: &str = "../tds-modern-gui-pixel-art/PNG/HUD/WEAPON ICONS/";
 const ACTIVE: Color = Color
@@ -39,6 +40,7 @@ fn weapon_look(t: AmmoType) -> (&'static str, &'static str)
 pub struct PlayerUISystem
 {
     hud:          Screen,
+    blueprint:    BlueprintUi,
     /// Client-side reload timer: (start time, rounds when it started). Only `reloading` is
     /// replicated, so progress restarts at each start and each loaded round (shotgun).
     reload_start: Option<(f64, i32)>,
@@ -52,6 +54,7 @@ impl PlayerUISystem
         Self
         {
             hud:          Screen::new(path),
+            blueprint:    BlueprintUi::default(),
             reload_start: None,
         }
     }
@@ -142,6 +145,8 @@ impl System for PlayerUISystem
             }
         }
 
+        self.blueprint.receive(r, &mut self.hud);
         self.hud.draw();
+        self.blueprint.draw();
     }
 }

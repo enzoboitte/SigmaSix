@@ -219,7 +219,7 @@ enum End
     Exit,
 }
 
-/// `game` (menu) | `game solo` | `game host [port]` | `game join <ip> [port]`
+/// `game` (menu) | `game solo` | `game host [port] [rules.yml]` | `game join <ip> [port]`
 fn main()
 {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -256,8 +256,15 @@ fn main()
         }
         Some("host") =>
         {
+            // Any order: the `.yml`/`.yaml` argument is the Blueprint rules file, the other the port.
+            let (rules, rest): (Vec<_>, Vec<_>) = args[1..]
+                .iter()
+                .partition(|a| a.ends_with(".yml") || a.ends_with(".yaml"));
+            let port = rest
+                .first()
+                .map_or(DEFAULT_PORT, |p| p.parse().expect("invalid port"));
             open_window(cfg, false);
-            play(Server::new(port(1)), cfg);
+            play(Server::new(port, rules.first().map(|s| s.to_string())), cfg);
         }
         Some("join") =>
         {
@@ -270,7 +277,7 @@ fn main()
         Some(other) =>
         {
             eprintln!(
-                "unknown mode `{other}`\nusage: game [solo | host [port] | join <ip> [port]]"
+                "unknown mode `{other}`\nusage: game [solo | host [port] [rules.yml] | join <ip> [port]]"
             );
             std::process::exit(2);
         }

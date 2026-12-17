@@ -1,4 +1,6 @@
 //! Authoritative Blueprint interpreter. See the crate README for installation.
+mod display;
+pub use display::DisplayMessage;
 mod graph;
 mod server;
 use graph::invalid;
@@ -79,6 +81,8 @@ struct Context
 {
     actor:  Option<Entity>,
     victim: Option<Entity>,
+    // Snapshot the triggering kill even if several kills are queued or a branch waits.
+    kill_count: Option<u64>,
 }
 struct Job
 {
@@ -167,7 +171,7 @@ impl Game
         {
             self.schedule(Job {
                 node,
-                ctx: Context { actor, victim },
+                ctx: Context { actor, victim, kill_count: actor.filter(|_|event=="kill").and_then(|id|self.players.get(&id)).map(|p|p.stats.kills) },
                 index: 0,
                 due: self.now,
             })?;
@@ -323,8 +327,9 @@ impl Game
         out.push_str(rest);
         out
     }
-    fn condition(&self, c: &Node, id: Option<Entity>) -> bool
+    fn condition(&self, c: &Node, ctx: Context) -> bool
     {
+        let id = ctx.actor;
         let metric = c["metric"].raw();
         let key = if metric == "variable"
         {
@@ -335,7 +340,12 @@ impl Game
             metric
         };
         let val = self.value(key, id).unwrap_or_default();
-        let primary = if metric == "state"
+        let primary = if metric == "killsEvery"
+        {
+            let count = ctx.kill_count.or_else(||id.and_then(|id|self.players.get(&id)).map(|p|p.stats.kills)).unwrap_or(0);
+            count > 0 && count.is_multiple_of(c["every"].as_int() as u64)
+        }
+        else if metric == "state"
         {
             val == c["state"].raw()
         }
@@ -571,7 +581,7 @@ impl Game
                         .retain(|j| graph.nodes[j.node]["event"].raw() == "state");
                     continue;
                 }
-                "condition" => branch = Some(self.condition(&n["condition"], job.ctx.actor)),
+                "condition" => branch = Some(self.condition(&n["condition"], job.ctx)),
                 "action" =>
                 {
                     for (j, a) in n["actions"].items().iter().enumerate().skip(job.index)
@@ -737,7 +747,7 @@ impl Game
                 node,
                 ctx: Context {
                     actor:  Some(id),
-                    victim: None,
+                    ..Context::default()
                 },
                 due: self.now,
                 index: 0,

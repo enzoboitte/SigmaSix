@@ -289,6 +289,7 @@ impl Blueprint
         match text(c, "metric")?
         {
             "variable" => self.variable(c)?,
+            "killsEvery" => { int(c,"every",1,9999)?; }
             "state" =>
             {
                 text(c, "state")?;

@@ -242,18 +242,21 @@ impl NetBackend for Local
 /// Authoritative server: simulates, never draws, replicates changes to every peer.
 pub struct Server
 {
-    port: u16,
-    net:  Option<(ServerEcsAdapter, EcsRegistryReplicationServer)>,
-    tick: u32,
+    port:  u16,
+    /// Blueprint rules YAML (`tools/blueprint` export) installed at start.
+    rules: Option<String>,
+    net:   Option<(ServerEcsAdapter, EcsRegistryReplicationServer)>,
+    tick:  u32,
 }
 
 impl Server
 {
-    pub fn new(port: u16) -> Self
+    pub fn new(port: u16, rules: Option<String>) -> Self
     {
         Self
         {
             port,
+            rules,
             net: None,
             tick: 0,
         }
@@ -271,7 +274,7 @@ impl NetBackend for Server
     fn start(&mut self, cfg: &NetConfig, _reg: &mut Registry) -> io::Result<()>
     {
         let spawn  = cfg.spawn.clone();
-        let server = ServerEcsAdapter::with_default_peers(
+        let mut server = ServerEcsAdapter::with_default_peers(
             self.port,
             PROTOCOL,
             move |r, peer| {
@@ -286,6 +289,13 @@ impl NetBackend for Server
             |_, _, _| {},
             |r, e| r.destroy(e),
         )?;
+        if let Some(path) = &self.rules
+        {
+            sigma_blueprint::sigmasix!(&mut server, path).map_err(|e| {
+                io::Error::new(e.kind(), format!("blueprint `{path}`: {e}"))
+            })?;
+            println!("[net] blueprint rules loaded from {path}");
+        }
         let mut replication = EcsRegistryReplicationServer::new();
         cfg.register_server(&mut replication)?;
         println!(
@@ -326,12 +336,17 @@ impl NetBackend for Server
 
 // ── Client ──────────────────────────────────────────────────────────────────
 
+/// Local-only mailbox. Unlike replicated components it can arrive before LocalPlayer.
+#[derive(Default)]
+pub struct BlueprintInbox(pub Vec<sigma_blueprint::DisplayMessage>);
+
 /// Displays the server's world and sends local inputs; runs no game rules.
 pub struct Client
 {
     server:  Endpoint,
     net:     Option<(ClientEcsAdapter, EcsRegistryReplicationClient)>,
     capture: InputCapture,
+    inbox:   Option<Entity>,
     lost:    bool,
 }
 
@@ -344,6 +359,7 @@ impl Client
             server,
             net: None,
             capture: InputCapture::default(),
+            inbox: None,
             lost: false,
         }
     }
@@ -391,10 +407,22 @@ impl NetBackend for Client
                 EventType::Disconnected =>
                 {
                     println!("[net] disconnected from server");
+                    if let Some(id) = self.inbox.take()
+                    { reg.destroy(id); }
                     self.lost = true;
                 }
                 EventType::Message =>
-                {}
+                {
+                    if let Some(message) = sigma_blueprint::DisplayMessage::decode(&event.data)
+                    {
+                        let id = *self.inbox.get_or_insert_with(|| {
+                            let id = reg.create();
+                            reg.add(id, BlueprintInbox::default());
+                            id
+                        });
+                        reg.get_untracked_mut::<BlueprintInbox>(id).0.push(message);
+                    }
+                }
             }
         }
         tag_local_player(reg, client.connected().then(|| client.peer_id()));
@@ -481,7 +509,7 @@ mod tests
     fn server_replicates_to_client_and_reads_its_input()
     {
         let mut server_reg = Registry::new();
-        let mut server     = adapter(Server::new(0));
+        let mut server     = adapter(Server::new(0, None));
         server.start(&mut server_reg).unwrap();
         let port = server.backend.net.as_ref().unwrap().0.local_port().unwrap();
         assert!(!server.renders() && server.simulates());

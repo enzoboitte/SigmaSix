@@ -1,0 +1,29 @@
+# Messages globaux Blueprint, du plus récent au plus ancien.
+Screen:
+  Size: [640, 360]
+  Scale: Expand
+Styles:
+  Notice:
+    TextSize: 12
+    TextColor: "#ffffff"
+    Align: Center
+    BorderWidth: 0
+Elements:
+  - Type: Label
+    Id: notice1
+    Anchor: Top
+    Position: [0, 49]
+    Size: [380, 18]
+    Style: Notice
+  - Type: Label
+    Id: notice2
+    Anchor: Top
+    Position: [0, 68]
+    Size: [380, 18]
+    Style: Notice
+  - Type: Label
+    Id: notice3
+    Anchor: Top
+    Position: [0, 87]
+    Size: [380, 18]
+    Style: Notice

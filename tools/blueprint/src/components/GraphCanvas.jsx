@@ -60,6 +60,7 @@ function lines(n) {
     const c = n.condition;
     const metric = c.metric === 'variable' ? c.variable : METRICS[c.metric];
     const main =
+      c.metric === 'killsEvery' ? 'Tous les ' + (c.every ?? '?') + ' kills' :
       c.metric === 'state'
         ? 'État = ' + c.state
         : c.min != null && c.min === c.max

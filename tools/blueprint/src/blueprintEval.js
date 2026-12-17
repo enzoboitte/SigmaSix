@@ -48,6 +48,7 @@ export function evaluateCondition(node, gameState = {}) {
   const metric = cond.metric;
   if (typeof metric !== 'string' || metric === '') return false;
 
+  if (metric === 'killsEvery') return gameState.kills > 0 && gameState.kills % cond.every === 0;
   const raw = gameState[metric];
   const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
 

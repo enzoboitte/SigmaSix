@@ -675,6 +675,7 @@ dependencies = [
  "rand",
  "rapier2d",
  "raylib",
+ "sigma_blueprint",
  "sigma_ecs",
  "sigma_ui",
  "sigma_yaml",
