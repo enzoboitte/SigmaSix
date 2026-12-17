@@ -79,7 +79,7 @@ const Model = (() => {
     if (type === 'TextBox') f.push(['MaxLength', 'number']);
     if (type === 'Image' || type === 'Button') f.push(['Image', 'image'], ['Tint', 'color'], ['Slice', 'vec4']);
     // Fill : barre faite d'une image, rognée depuis ce côté selon Value entre Min et Max.
-    if (type === 'Image') f.push(['Fill', 'select', FILLS], ['Value', 'number'], ['Min', 'number'], ['Max', 'number']);
+    if (type === 'Image') f.push(['Cover', 'bool'], ['Fill', 'select', FILLS], ['Value', 'number'], ['Min', 'number'], ['Max', 'number']);
     if (ACTIONS.includes(type)) f.push(['Action', 'text']);
     f.push(['Style', 'style'], ['Z', 'number'], ['Tooltip', 'text'], ['Visible', 'bool'], ['Enabled', 'bool']);
     return f;
@@ -244,6 +244,8 @@ const Model = (() => {
   // Taille par défaut et position, reproduisant Screen::layout() de SigmaUi.
   function layout(el, parent, styles) {
     if (el.Type === 'Tilemap') return { ...parent };   // layer : toujours tout le parent (l'écran)
+    // Cover : couvre le parent sans déformer (le jeu déborde, l'aperçu rogne avec object-fit).
+    if (el.Type === 'Image' && el.Cover) return { ...parent };
     let [w, h] = el.Size || [0, 0];
     if (w <= 0 || h <= 0) {
       const ts = Math.max(10, styles[el.Style]?.TextSize || 0);

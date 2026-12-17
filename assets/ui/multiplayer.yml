@@ -1,234 +1,240 @@
 # Liste des serveurs, ajoutés à la main (crates/sigmasix/src/menu/servers.rs). Sauvés dans user/servers.yml.
 Screen:
   Size: [640, 360]
-  Scale: Fit
+  Scale: Expand
 Elements:
+  # Fond : couvre toute la fenêtre quelle que soit sa forme (pas de bandes noires).
   - Type: Image
-    Size: [640, 360]
     Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Background.png
-  - Type: Image
+    Cover: true
+  # Contenu : zone 640x360 centrée.
+  - Type: Container
     Anchor: Center
-    Size: [420, 320]
-    Image: ../tds-modern-gui-pixel-art/PNG/Pause menu/BG.png
-    Slice: [4, 34, 4, 8]
+    Size: [640, 360]
     Children:
-      - Type: Label
-        Text: MULTIJOUEUR
-        Position: [0, 6]
-        Size: [420, 26]
-        Style: MenuTitle
-      - Type: Button
-        Id: row0
-        Position: [12, 42]
-        Size: [396, 28]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Action: Select0
+      - Type: Image
+        Anchor: Center
+        Size: [420, 320]
+        Image: ../tds-modern-gui-pixel-art/PNG/Pause menu/BG.png
+        Slice: [4, 34, 4, 8]
         Children:
           - Type: Label
-            Id: name0
-            Text: SERVEUR
-            Position: [8, 1]
-            Size: [250, 14]
-            Style: MenuText
+            Text: MULTIJOUEUR
+            Position: [0, 6]
+            Size: [420, 26]
+            Style: MenuTitle
+          - Type: Button
+            Id: row0
+            Position: [12, 42]
+            Size: [396, 28]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Action: Select0
+            Children:
+              - Type: Label
+                Id: name0
+                Text: SERVEUR
+                Position: [8, 1]
+                Size: [250, 14]
+                Style: MenuText
+              - Type: Label
+                Id: addr0
+                Text: 127.0.0.1:7777
+                Position: [8, 14]
+                Size: [250, 12]
+                Style: MenuSmall
+              - Type: Label
+                Id: status0
+                Text: ...
+                Position: [250, 7]
+                Size: [138, 14]
+                Style: MenuStatus
+          - Type: Button
+            Id: row1
+            Position: [12, 74]
+            Size: [396, 28]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Action: Select1
+            Children:
+              - Type: Label
+                Id: name1
+                Text: SERVEUR
+                Position: [8, 1]
+                Size: [250, 14]
+                Style: MenuText
+              - Type: Label
+                Id: addr1
+                Text: 127.0.0.1:7777
+                Position: [8, 14]
+                Size: [250, 12]
+                Style: MenuSmall
+              - Type: Label
+                Id: status1
+                Text: ...
+                Position: [250, 7]
+                Size: [138, 14]
+                Style: MenuStatus
+          - Type: Button
+            Id: row2
+            Position: [12, 106]
+            Size: [396, 28]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Action: Select2
+            Children:
+              - Type: Label
+                Id: name2
+                Text: SERVEUR
+                Position: [8, 1]
+                Size: [250, 14]
+                Style: MenuText
+              - Type: Label
+                Id: addr2
+                Text: 127.0.0.1:7777
+                Position: [8, 14]
+                Size: [250, 12]
+                Style: MenuSmall
+              - Type: Label
+                Id: status2
+                Text: ...
+                Position: [250, 7]
+                Size: [138, 14]
+                Style: MenuStatus
+          - Type: Button
+            Id: row3
+            Position: [12, 138]
+            Size: [396, 28]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Action: Select3
+            Children:
+              - Type: Label
+                Id: name3
+                Text: SERVEUR
+                Position: [8, 1]
+                Size: [250, 14]
+                Style: MenuText
+              - Type: Label
+                Id: addr3
+                Text: 127.0.0.1:7777
+                Position: [8, 14]
+                Size: [250, 12]
+                Style: MenuSmall
+              - Type: Label
+                Id: status3
+                Text: ...
+                Position: [250, 7]
+                Size: [138, 14]
+                Style: MenuStatus
+          - Type: Button
+            Id: row4
+            Position: [12, 170]
+            Size: [396, 28]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Action: Select4
+            Children:
+              - Type: Label
+                Id: name4
+                Text: SERVEUR
+                Position: [8, 1]
+                Size: [250, 14]
+                Style: MenuText
+              - Type: Label
+                Id: addr4
+                Text: 127.0.0.1:7777
+                Position: [8, 14]
+                Size: [250, 12]
+                Style: MenuSmall
+              - Type: Label
+                Id: status4
+                Text: ...
+                Position: [250, 7]
+                Size: [138, 14]
+                Style: MenuStatus
+          - Type: Button
+            Action: PrevPage
+            Position: [160, 204]
+            Size: [12, 21]
+            Image: ../tds-modern-gui-pixel-art/PNG/Levels Menu/Arrow Left.png
           - Type: Label
-            Id: addr0
-            Text: 127.0.0.1:7777
-            Position: [8, 14]
-            Size: [250, 12]
+            Id: page
+            Text: 1 / 1
+            Position: [180, 207]
+            Size: [60, 14]
+            Style: MenuSmallCenter
+          - Type: Button
+            Action: NextPage
+            Position: [248, 204]
+            Size: [12, 21]
+            Image: ../tds-modern-gui-pixel-art/PNG/Levels Menu/Arrow Right.png
+          - Type: Label
+            Text: NOM
+            Position: [12, 224]
+            Size: [120, 10]
             Style: MenuSmall
           - Type: Label
-            Id: status0
-            Text: ...
-            Position: [250, 7]
-            Size: [138, 14]
-            Style: MenuStatus
-      - Type: Button
-        Id: row1
-        Position: [12, 74]
-        Size: [396, 28]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Action: Select1
-        Children:
-          - Type: Label
-            Id: name1
-            Text: SERVEUR
-            Position: [8, 1]
-            Size: [250, 14]
-            Style: MenuText
-          - Type: Label
-            Id: addr1
-            Text: 127.0.0.1:7777
-            Position: [8, 14]
-            Size: [250, 12]
+            Text: ADRESSE (IP:PORT)
+            Position: [140, 224]
+            Size: [170, 10]
             Style: MenuSmall
+          - Type: TextBox
+            Id: new_name
+            Position: [12, 236]
+            Size: [120, 22]
+            MaxLength: 24
+            Style: MenuInput
+          - Type: TextBox
+            Id: new_addr
+            Position: [140, 236]
+            Size: [170, 22]
+            MaxLength: 32
+            Style: MenuInput
+          - Type: Button
+            Text: AJOUTER
+            Position: [318, 236]
+            Size: [90, 22]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Style: MenuSmallButton
+            Action: Add
           - Type: Label
-            Id: status1
-            Text: ...
-            Position: [250, 7]
-            Size: [138, 14]
-            Style: MenuStatus
-      - Type: Button
-        Id: row2
-        Position: [12, 106]
-        Size: [396, 28]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Action: Select2
-        Children:
-          - Type: Label
-            Id: name2
-            Text: SERVEUR
-            Position: [8, 1]
-            Size: [250, 14]
-            Style: MenuText
-          - Type: Label
-            Id: addr2
-            Text: 127.0.0.1:7777
-            Position: [8, 14]
-            Size: [250, 12]
-            Style: MenuSmall
-          - Type: Label
-            Id: status2
-            Text: ...
-            Position: [250, 7]
-            Size: [138, 14]
-            Style: MenuStatus
-      - Type: Button
-        Id: row3
-        Position: [12, 138]
-        Size: [396, 28]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Action: Select3
-        Children:
-          - Type: Label
-            Id: name3
-            Text: SERVEUR
-            Position: [8, 1]
-            Size: [250, 14]
-            Style: MenuText
-          - Type: Label
-            Id: addr3
-            Text: 127.0.0.1:7777
-            Position: [8, 14]
-            Size: [250, 12]
-            Style: MenuSmall
-          - Type: Label
-            Id: status3
-            Text: ...
-            Position: [250, 7]
-            Size: [138, 14]
-            Style: MenuStatus
-      - Type: Button
-        Id: row4
-        Position: [12, 170]
-        Size: [396, 28]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Action: Select4
-        Children:
-          - Type: Label
-            Id: name4
-            Text: SERVEUR
-            Position: [8, 1]
-            Size: [250, 14]
-            Style: MenuText
-          - Type: Label
-            Id: addr4
-            Text: 127.0.0.1:7777
-            Position: [8, 14]
-            Size: [250, 12]
-            Style: MenuSmall
-          - Type: Label
-            Id: status4
-            Text: ...
-            Position: [250, 7]
-            Size: [138, 14]
-            Style: MenuStatus
-      - Type: Button
-        Action: PrevPage
-        Position: [160, 204]
-        Size: [12, 21]
-        Image: ../tds-modern-gui-pixel-art/PNG/Levels Menu/Arrow Left.png
-      - Type: Label
-        Id: page
-        Text: 1 / 1
-        Position: [180, 207]
-        Size: [60, 14]
-        Style: MenuSmallCenter
-      - Type: Button
-        Action: NextPage
-        Position: [248, 204]
-        Size: [12, 21]
-        Image: ../tds-modern-gui-pixel-art/PNG/Levels Menu/Arrow Right.png
-      - Type: Label
-        Text: NOM
-        Position: [12, 224]
-        Size: [120, 10]
-        Style: MenuSmall
-      - Type: Label
-        Text: ADRESSE (IP:PORT)
-        Position: [140, 224]
-        Size: [170, 10]
-        Style: MenuSmall
-      - Type: TextBox
-        Id: new_name
-        Position: [12, 236]
-        Size: [120, 22]
-        MaxLength: 24
-        Style: MenuInput
-      - Type: TextBox
-        Id: new_addr
-        Position: [140, 236]
-        Size: [170, 22]
-        MaxLength: 32
-        Style: MenuInput
-      - Type: Button
-        Text: AJOUTER
-        Position: [318, 236]
-        Size: [90, 22]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Style: MenuSmallButton
-        Action: Add
-      - Type: Label
-        Id: error
-        Position: [12, 260]
-        Size: [396, 14]
-        Style: MenuError
-      - Type: Button
-        Text: REJOINDRE
-        Position: [12, 278]
-        Size: [96, 28]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Style: MenuSmallButton
-        Action: Join
-        Id: join
-      - Type: Button
-        Text: SUPPRIMER
-        Position: [112, 278]
-        Size: [96, 28]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Style: MenuSmallButton
-        Action: Delete
-        Id: delete
-      - Type: Button
-        Text: ACTUALISER
-        Position: [212, 278]
-        Size: [96, 28]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Style: MenuSmallButton
-        Action: Refresh
-      - Type: Button
-        Text: RETOUR
-        Position: [312, 278]
-        Size: [96, 28]
-        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
-        Slice: [4, 4, 4, 4]
-        Style: MenuSmallButton
-        Action: Back
+            Id: error
+            Position: [12, 260]
+            Size: [396, 14]
+            Style: MenuError
+          - Type: Button
+            Text: REJOINDRE
+            Position: [12, 278]
+            Size: [96, 28]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Style: MenuSmallButton
+            Action: Join
+            Id: join
+          - Type: Button
+            Text: SUPPRIMER
+            Position: [112, 278]
+            Size: [96, 28]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Style: MenuSmallButton
+            Action: Delete
+            Id: delete
+          - Type: Button
+            Text: ACTUALISER
+            Position: [212, 278]
+            Size: [96, 28]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Style: MenuSmallButton
+            Action: Refresh
+          - Type: Button
+            Text: RETOUR
+            Position: [312, 278]
+            Size: [96, 28]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Style: MenuSmallButton
+            Action: Back

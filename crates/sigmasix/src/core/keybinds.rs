@@ -28,12 +28,20 @@ pub const ACTIONS: [Action; 10] = [
     Action { name: "Pause", label: "PAUSE", default: K::KEY_P },
 ];
 
+/// Index of the pause action in [`ACTIONS`].
+pub const PAUSE: usize = 9;
+
 fn defaults() -> [i32; ACTIONS.len()]
 { ACTIONS.map(|a| a.default as i32) }
 
 thread_local! {
     static KEYS: Cell<[i32; ACTIONS.len()]> = Cell::new(defaults());
+    static BLOCKED: Cell<bool> = const { Cell::new(false) };
 }
+
+/// While a menu is open over the game, action keys read as never pressed.
+pub fn set_blocked(blocked: bool)
+{ BLOCKED.set(blocked); }
 
 /// Key currently bound to action `i` (index in [`ACTIONS`]).
 pub fn key(i: usize) -> i32
@@ -57,10 +65,12 @@ pub fn reset()
 /// action, else `k` itself.
 pub fn physical_key(k: i32) -> i32
 {
-    ACTIONS
-        .iter()
-        .position(|a| a.default as i32 == k)
-        .map_or(k, key)
+    match ACTIONS.iter().position(|a| a.default as i32 == k)
+    {
+        Some(_) if BLOCKED.get() => 0, // KEY_NULL: never down
+        Some(i) => key(i),
+        None => k,
+    }
 }
 
 /// Reads `Keys:` (action name -> raylib key code) of a settings file; unknown or missing
@@ -143,6 +153,11 @@ mod tests
         let (w, space) = (K::KEY_W as i32, K::KEY_SPACE as i32);
         assert_eq!(physical_key(w), w);
         assert_eq!(physical_key(K::KEY_H as i32), K::KEY_H as i32, "not an action");
+        assert_eq!(ACTIONS[PAUSE].name, "Pause");
+        set_blocked(true);
+        assert_eq!(physical_key(w), 0, "menu open: action keys never down");
+        assert_eq!(physical_key(K::KEY_H as i32), K::KEY_H as i32);
+        set_blocked(false);
 
         set_key(0, K::KEY_Z as i32);
         assert_eq!(physical_key(w), K::KEY_Z as i32);

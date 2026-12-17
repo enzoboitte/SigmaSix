@@ -270,6 +270,7 @@ Window:
         if (t === 'Image') div.classList.add('missing'), div.append(el.Image.split('/').pop());
       } });
       if (el.Tint) img.style.filter = `drop-shadow(0 0 0 ${el.Tint})`;
+      if (el.Cover) img.style.objectFit = 'cover';
       const sliced = Array.isArray(el.Slice) && el.Slice.length === 4;
       if (sliced) {
         // 9-slice comme le jeu : coins à leur taille (× zoom de l'écran via le scale du stage), centre étiré.
@@ -504,7 +505,7 @@ Window:
     input.addEventListener('focusin', snapshot, { once: true });
     const LABELS = { Anchor: 'Ancre', Position: 'Position', Size: 'Taille', Title: 'Titre', Text: 'Texte', Items: 'Choix', Tint: 'Teinte',
       Value: 'Valeur', Checked: 'Coché', ShowValue: 'Afficher valeur', MaxLength: 'Longueur max', Visible: 'Visible', Enabled: 'Actif', Closable: 'Fermable',
-      TileSize: 'Taille tuile', Z: 'Couche (Z)', Fill: 'Remplissage', Slice: '9-slice G H D B', Image: obj.Type === 'Tilemap' ? 'Tileset' : 'Image' };
+      TileSize: 'Taille tuile', Z: 'Couche (Z)', Fill: 'Remplissage', Cover: 'Couvrir le parent', Slice: '9-slice G H D B', Image: obj.Type === 'Tilemap' ? 'Tileset' : 'Image' };
     return [h('label', { title: key }, LABELS[key] || key), input];
   }
 
@@ -531,7 +532,7 @@ Window:
 
   const PROP_GROUPS = [
     ['Disposition', ['Anchor', 'Position', 'Size']],
-    ['Contenu', ['Title', 'Text', 'Items', 'Image', 'Tint', 'Slice', 'Fill', 'TileSize', 'Value', 'Min', 'Max', 'Checked', 'ShowValue', 'MaxLength']],
+    ['Contenu', ['Title', 'Text', 'Items', 'Image', 'Tint', 'Slice', 'Cover', 'Fill', 'TileSize', 'Value', 'Min', 'Max', 'Checked', 'ShowValue', 'MaxLength']],
     ['Apparence', ['Style', 'Z']],
     ['Code & comportement', ['Id', 'Action', 'Tooltip', 'Visible', 'Enabled', 'Closable']],
   ];

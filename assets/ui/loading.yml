@@ -1,38 +1,46 @@
 # Écran de chargement au lancement (crates/sigmasix/src/menu/mod.rs pilote "bar" et "status").
 Screen:
   Size: [640, 360]
-  Scale: Fit
+  Scale: Expand
 Elements:
+  # Fond : couvre toute la fenêtre quelle que soit sa forme (pas de bandes noires).
   - Type: Image
-    Size: [640, 360]
     Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Background.png
-  # shortcut: logo de test du pack, à remplacer par le logo SigmaSix.
-  - Type: Image
-    Id: logo
+    Cover: true
+  # Contenu : zone 640x360 centrée.
+  - Type: Container
     Anchor: Center
-    Position: [0, -50]
-    Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Test Logo.png
-  - Type: Image
-    Anchor: Center
-    Position: [0, 40]
-    Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Loading icon.png
-  - Type: Image
-    Anchor: Bottom
-    Position: [0, -60]
-    Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Loading Bar BG.png
+    Size: [640, 360]
     Children:
       - Type: Image
-        Id: bar
-        Position: [4, 4]
-        Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Loading Bar.png
-        Fill: Left
-        Min: 0
-        Max: 1
-        Value: 0
-  - Type: Label
-    Id: status
-    Anchor: Bottom
-    Position: [0, -38]
-    Size: [559, 14]
-    Text: CHARGEMENT
-    Style: MenuSmallCenter
+        Id: icon
+        Anchor: Center
+        Position: [0, -62]
+        Size: [110, 110]
+        Image: logo/icon.png
+      - Type: Image
+        Id: logo
+        Anchor: Center
+        Position: [0, 38]
+        Size: [240, 80]
+        Image: logo/sigma6.png
+      - Type: Image
+        Anchor: Bottom
+        Position: [0, -60]
+        Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Loading Bar BG.png
+        Children:
+          - Type: Image
+            Id: bar
+            Position: [4, 4]
+            Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Loading Bar.png
+            Fill: Left
+            Min: 0
+            Max: 1
+            Value: 0
+      - Type: Label
+        Id: status
+        Anchor: Bottom
+        Position: [0, -38]
+        Size: [559, 14]
+        Text: CHARGEMENT
+        Style: MenuSmallCenter

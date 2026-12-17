@@ -16,6 +16,8 @@ const SETTINGS: &str = "user/settings.yml";
 const MIN_LOADING: f64 = 1.5;
 /// Server rows per page in `multiplayer.yml`.
 const ROWS: usize = 5;
+/// Max seconds between the two clicks of a double click.
+const DOUBLE_CLICK: f64 = 0.4;
 
 pub enum Choice
 {
@@ -65,12 +67,13 @@ pub struct Menu
 {
     main:      Screen,
     multi:     Screen,
-    settings:  Screen,
+    keys:      KeySettings,
     page:      Page,
     servers:   Servers,
     selected:  Option<usize>,
     list_page: usize,
-    rebinding: Option<usize>,
+    /// Row index and time of the last click on a server, to detect a double click.
+    last_click: Option<(usize, f64)>,
 }
 
 impl Menu
@@ -91,7 +94,7 @@ impl Menu
         step(0.3, "MENUS");
         let main     = Screen::new("assets/ui/main_menu.yml");
         let multi    = Screen::new("assets/ui/multiplayer.yml");
-        let settings = Screen::new("assets/ui/settings.yml");
+        let keys     = KeySettings::new();
         step(0.6, "SERVEURS");
         let servers = Servers::load();
         while now() - start < MIN_LOADING && !unsafe { ffi::WindowShouldClose() }
@@ -104,12 +107,12 @@ impl Menu
         {
             main,
             multi,
-            settings,
+            keys,
             page: Page::Main,
             servers,
             selected: None,
             list_page: 0,
-            rebinding: None,
+            last_click: None,
         }
     }
 
@@ -146,7 +149,17 @@ impl Menu
                     if let Some(choice) = self.multiplayer(esc)
                     { return choice; }
                 }
-                Page::Settings => self.settings(esc),
+                Page::Settings =>
+                {
+                    unsafe {
+                        ffi::BeginDrawing();
+                        ffi::ClearBackground(ffi::Color { r: 12, g: 12, b: 12, a: 255 });
+                    }
+                    let back = self.keys.draw(esc);
+                    unsafe { ffi::EndDrawing() };
+                    if back
+                    { self.page = Page::Main; }
+                }
             }
         }
     }
@@ -198,7 +211,17 @@ impl Menu
         for r in 0..ROWS
         {
             if s.triggered(&format!("Select{r}"))
-            { self.selected = Some(self.list_page * ROWS + r); }
+            {
+                let i = self.list_page * ROWS + r;
+                // Double click on the same server: join it.
+                if self.last_click.is_some_and(|(j, t)| j == i && now() - t < DOUBLE_CLICK)
+                {
+                    if let Some(sv) = self.servers.list.get(i)
+                    { return Some(Choice::Join(sv.endpoint)); }
+                }
+                self.last_click = Some((i, now()));
+                self.selected = Some(i);
+            }
         }
         if s.triggered("PrevPage")
         { self.list_page = self.list_page.saturating_sub(1); }
@@ -237,8 +260,28 @@ impl Menu
         }
         None
     }
+}
 
-    fn settings(&mut self, esc: bool)
+/// Key settings screen (`settings.yml`), shared by the main menu and the pause menu.
+pub struct KeySettings
+{
+    screen:    Screen,
+    rebinding: Option<usize>,
+}
+
+impl KeySettings
+{
+    pub fn new() -> Self
+    {
+        Self
+        {
+            screen:    Screen::new("assets/ui/settings.yml"),
+            rebinding: None,
+        }
+    }
+
+    /// Draws the screen (inside BeginDrawing) and handles it; true when the player goes back.
+    pub fn draw(&mut self, esc: bool) -> bool
     {
         // Key waited for: read before drawing so the click that started it is not a key.
         if let Some(i) = self.rebinding
@@ -254,12 +297,9 @@ impl Menu
             }
         }
         else if esc
-        {
-            self.page = Page::Main;
-            return;
-        }
+        { return true; }
 
-        let s = &mut self.settings;
+        let s = &mut self.screen;
         for (i, a) in ACTIONS.iter().enumerate()
         {
             s.set_text(&format!("action{i}"), a.label);
@@ -277,7 +317,7 @@ impl Menu
             { "CLIQUE SUR UNE TOUCHE POUR LA CHANGER" },
         );
 
-        frame(s);
+        s.draw();
 
         for i in 0..ACTIONS.len()
         {
@@ -298,7 +338,73 @@ impl Menu
         if s.triggered("Back")
         {
             self.rebinding = None;
-            self.page = Page::Main;
+            return true;
+        }
+        false
+    }
+}
+
+/// In-game Esc menu (`pause_menu.yml`): resume, key settings, leave the game/server.
+pub struct PauseMenu
+{
+    screen:    Screen,
+    keys:      KeySettings,
+    keys_open: bool,
+    esc:       bool,
+    pub open:  bool,
+}
+
+impl PauseMenu
+{
+    pub fn new(quit_label: &str) -> Self
+    {
+        let mut screen = Screen::new("assets/ui/pause_menu.yml");
+        screen.set_text("quit", quit_label);
+        keybinds::set_blocked(false);
+        Self
+        {
+            screen,
+            keys: KeySettings::new(),
+            keys_open: false,
+            esc: false,
+            open: false,
         }
     }
+
+    /// Once per frame, before the game reads its inputs: Esc or the pause key opens/closes it.
+    pub fn input(&mut self)
+    {
+        let esc  = unsafe { ffi::IsKeyPressed(ffi::KeyboardKey::KEY_ESCAPE as i32) };
+        let key  = unsafe { ffi::IsKeyPressed(keybinds::key(keybinds::PAUSE)) };
+        self.esc = esc && self.keys_open;
+        if !self.keys_open && (esc || key)
+        { self.open = !self.open; }
+        // The game (and what a client sends) ignores its keys while the menu is open.
+        keybinds::set_blocked(self.open);
+    }
+
+    /// Draws over the game (inside BeginDrawing); true when the player leaves the game.
+    pub fn draw(&mut self) -> bool
+    {
+        if !self.open
+        { return false; }
+        if self.keys_open
+        {
+            if self.keys.draw(self.esc)
+            { self.keys_open = false; }
+            return false;
+        }
+        self.screen.draw();
+        if self.screen.triggered("Resume")
+        { self.open = false; }
+        if self.screen.triggered("Settings")
+        { self.keys_open = true; }
+        self.screen.triggered("Quit")
+    }
+}
+
+impl Drop for PauseMenu
+{
+    fn drop(&mut self)
+    { keybinds::set_blocked(false); }
 }

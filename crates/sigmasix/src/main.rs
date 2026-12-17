@@ -15,7 +15,7 @@ mod render;
 #[allow(dead_code)]
 mod scene;
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::ffi::CString;
 use std::rc::Rc;
 
@@ -24,11 +24,10 @@ use sigma_ecs::{Entity, Registry, NULL_ENTITY};
 use sigma_ui::Screen;
 
 use crate::components::{
-    Collider, Dead, Enemy, FogOfWar, Inventory, Magazine, Player, Projectile, ShaderComponent,
+    Collider, Dead, Enemy, FogOfWar, Inventory, Magazine, MinimapMarker, Player, Projectile, ShaderComponent,
     Sprite, Tag, Transform2D, Wall, Weapon,
 };
 use crate::core::config_file::{ConfigFile, SigmaConfig};
-use crate::core::keybinds;
 use crate::core::system::System;
 use crate::ecs::systems::blood_vignette::BloodVignetteSystem;
 use crate::ecs::systems::collision::CollisionSystem;
@@ -37,6 +36,7 @@ use crate::ecs::systems::enemie::enemy_system::EnemySystem;
 use crate::ecs::systems::fog_of_war::FogOfWarSystem;
 use crate::ecs::systems::follow::FollowSystem;
 use crate::ecs::systems::interpolation::InterpolationSystem;
+use crate::ecs::systems::minimap::MinimapSystem;
 use crate::ecs::systems::physics::PhysicsSystem;
 use crate::ecs::systems::player::inventory::InventorySystem;
 use crate::ecs::systems::player::player_control::PlayerControlSystem;
@@ -46,7 +46,7 @@ use crate::ecs::systems::projectile::ProjectileSystem;
 use crate::ecs::systems::projectile_hit::ProjectileHitSystem;
 use crate::ecs::systems::render::RenderSystem;
 use crate::ecs::systems::wall_shadow::WallShadowSystem;
-use crate::menu::{Choice, Menu};
+use crate::menu::{Choice, Menu, PauseMenu};
 use crate::net::{Client, EcsAdapter, Local, NetBackend, Role, Server, DEFAULT_PORT};
 use crate::prefabs::{make_camera, make_enemy, make_player, make_wall};
 use crate::render::layers;
@@ -95,10 +95,10 @@ fn draw_frame(
     reg: &mut Registry,
     camera: &Rc<RefCell<SceneCamera>>,
     s: &Systems,
-    pause: &mut Screen,
+    pause: &mut PauseMenu,
     map: &RefCell<Screen>,
     cfg: &SigmaConfig,
-)
+) -> bool
 {
     unsafe {
         ffi::BeginDrawing();
@@ -133,14 +133,14 @@ fn draw_frame(
     for sys in each(&s.shaders_top)
     { sys.borrow_mut().draw(reg); }
 
-    if pause.visible
-    { pause.draw(); }
+    let quit = pause.draw();
 
     unsafe {
         if cfg.debug.show_fps
         { ffi::DrawFPS(10, 10); }
         ffi::EndDrawing();
     }
+    quit
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -149,23 +149,24 @@ fn update_loop<B: NetBackend>(
     net: &mut EcsAdapter<B>,
     camera: &Rc<RefCell<SceneCamera>>,
     cam: Entity,
-    pause: &mut Screen,
+    pause: &mut PauseMenu,
     map: &RefCell<Screen>,
     cfg: &SigmaConfig,
     step: f32,
     acc: &mut f32,
     interpolation: &Rc<RefCell<InterpolationSystem>>,
     s: &Systems,
-)
+) -> bool
 {
     // Network in: server state (client) / remote inputs (server)
     net.begin_frame(reg);
 
     // Input
-    if net.renders() && unsafe { ffi::IsKeyPressed(keybinds::physical_key(ffi::KeyboardKey::KEY_P as i32)) }
-    { pause.visible = !pause.visible; }
+    if net.renders()
+    { pause.input(); }
 
-    let dt = if pause.visible
+    // Only a solo game stops: a server keeps running for the others.
+    let dt = if pause.open && net.simulates()
     { 0.0 }
     else
     { unsafe { ffi::GetFrameTime() }.min(0.25) };
@@ -194,7 +195,7 @@ fn update_loop<B: NetBackend>(
             ffi::BeginDrawing();
             ffi::EndDrawing();
         }
-        return;
+        return false;
     }
 
     // Camera follow
@@ -205,7 +206,7 @@ fn update_loop<B: NetBackend>(
     }
 
     // Draw
-    draw_frame(reg, camera, s, pause, map, cfg);
+    draw_frame(reg, camera, s, pause, map, cfg)
 }
 
 /// How a game ended.
@@ -245,8 +246,6 @@ fn main()
                 };
                 if end == End::Exit
                 { break; }
-                // The pause menu's `Theme:` changed the global look: put the menus' back.
-                load_styles();
             }
         }
         Some("solo") =>
@@ -293,9 +292,12 @@ fn open_window(cfg: &SigmaConfig, renders: bool)
     let title = CString::new(cfg.window.title.clone()).unwrap_or_default();
     unsafe {
         // The server keeps a (hidden) window: shaders and raylib timing need a GL context.
-        if !renders
-        { ffi::SetConfigFlags(ffi::ConfigFlags::FLAG_WINDOW_HIDDEN as u32); }
+        ffi::SetConfigFlags(if renders
+        { ffi::ConfigFlags::FLAG_WINDOW_RESIZABLE as u32 }
+        else
+        { ffi::ConfigFlags::FLAG_WINDOW_HIDDEN as u32 });
         ffi::InitWindow(cfg.window.width, cfg.window.height, title.as_ptr());
+        ffi::SetWindowMinSize(640, 360);
         // Esc goes back in the menus (and can be a bound key): it must not close the game.
         ffi::SetExitKey(0);
         ffi::SetTargetFPS(60);
@@ -311,26 +313,12 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
     let mut net = EcsAdapter::new(backend);
 
     // ── 2. UI ───────────────────────────────────────────────────────────────
-    let mut pause = Screen::new("assets/ui/pause_menu.yml");
-    pause.set_value("volume", cfg.audio.volume as f32);
-    pause.visible = false;
+    let mut pause = PauseMenu::new(if net.simulates()
+    { "QUITTER LA PARTIE" }
+    else
+    { "QUITTER LE SERVEUR" });
 
     let map = Rc::new(RefCell::new(Screen::new("assets/ui/combat_map.yml")));
-
-    // Callbacks can't borrow `pause`, so they raise flags handled after draw.
-    let quit   = Rc::new(Cell::new(false));
-    let resume = Rc::new(Cell::new(false));
-    {
-        let resume = resume.clone();
-        let quit   = quit.clone();
-        pause
-            .on("Resume", move |_| resume.set(true))
-            .on("Quit", move |_| quit.set(true))
-            .on("VolumeChanged", |e| unsafe {
-                if ffi::IsAudioDeviceReady()
-                { ffi::SetMasterVolume(e.value / 100.0); }
-            });
-    }
 
     // ── 3. Network ──────────────────────────────────────────────────────────
     let camera = Rc::new(RefCell::new(SceneCamera::new()));
@@ -350,6 +338,7 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
         .replicate::<Magazine>()
         .replicate::<Weapon>()
         .replicate::<Inventory>()
+        .replicate::<MinimapMarker>()
         .spawn_player(|r, peer| make_player(r, 400.0 + 40.0 * peer as f32, 300.0))
         .camera(camera.clone());
 
@@ -416,6 +405,10 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
             Presentation,
             Rc::new(RefCell::new(PlayerUISystem::new("assets/ui/hud.yml"))),
         ),
+        (
+            Presentation,
+            Rc::new(RefCell::new(MinimapSystem::new(map.clone(), MAP_ORIGIN))),
+        ),
         (Presentation, Rc::new(RefCell::new(EnemySystem::default()))),
         (
             Presentation,
@@ -454,9 +447,9 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
     {
         if unsafe { ffi::WindowShouldClose() }
         { break End::Exit; }
-        if quit.get() || net.lost()
+        if net.lost()
         { break End::Menu; }
-        update_loop(
+        let quit = update_loop(
             &mut reg,
             &mut net,
             &camera,
@@ -469,8 +462,8 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
             &interpolation,
             &s,
         );
-        if resume.take()
-        { pause.visible = false; }
+        if quit
+        { break End::Menu; }
     };
 
     // ── 7. Cleanup ──────────────────────────────────────────────────────────

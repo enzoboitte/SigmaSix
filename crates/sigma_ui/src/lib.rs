@@ -115,6 +115,9 @@ pub struct Element
     /// Image: 9-slice borders `[left, top, right, bottom]` in image pixels (`Slice:`): corners
     /// keep their size (× UI scale), edges and centre stretch. Frames of any size from one image.
     pub slice:      Option<[f32; 4]>,
+    /// Image: covers its whole parent, centred, keeping its proportions (`Cover: true`);
+    /// for backgrounds without black bars whatever the window shape.
+    pub cover:      bool,
     /// Draw order among siblings (`Z:`, default 0): higher = drawn later, on top.
     pub z:          i32,
     /// Tilemap: size of one tile in the tileset (`Image`), in pixels.
@@ -164,6 +167,7 @@ impl Default for Element
             tint:       WHITE,
             fill:       String::new(),
             slice:      None,
+            cover:      false,
             z:          0,
             buffer:     Vec::new(),
             bounds:     Rectangle
@@ -775,6 +779,7 @@ impl Screen
             show_value: n.get("ShowValue").as_bool(),
             fill: n.get("Fill").as_string(),
             slice: <[f32; 4]>::try_from(n.get("Slice").as_floats()).ok(),
+            cover: n.get("Cover").as_bool(),
             z: n.get("Z").as_int_or(0) as i32,
             components: n.get("Components").clone(),
             prefab: n.get("Prefab").as_string(),
@@ -818,6 +823,10 @@ impl Screen
         e.children.sort_by_key(|c| c.z);
         e
     }
+
+    /// `Screen: Size` of the file (zero if none): the world size of a map.
+    pub fn size(&self) -> Vector2
+    { self.reference }
 
     /// Registers the callback of an action (replaces the previous one). Chainable.
     pub fn on(&mut self, action: &str, handler: impl FnMut(&mut Element) + 'static) -> &mut Self
@@ -1058,6 +1067,15 @@ impl Screen
     }
 }
 
+/// Size of an image of size `img` covering `area` (proportions kept, overflow cropped by the window).
+fn cover_size(img: Vector2, area: Rectangle) -> Vector2
+{
+    if img.x <= 0.0 || img.y <= 0.0
+    { return Vector2 { x: area.width, y: area.height }; }
+    let k = (area.width / img.x).max(area.height / img.y);
+    Vector2 { x: img.x * k, y: img.y * k }
+}
+
 fn layout(
     e: &mut Element,
     parent: Rectangle,
@@ -1125,9 +1143,13 @@ fn layout(
             _ => Vector2 { x: 120.0, y: 30.0 },
         };
     }
-    let ax = (e.anchor % 3) as f32 / 2.0;
-    let ay = (e.anchor / 3) as f32 / 2.0;
-    let r  = Rectangle
+    let (mut ax, mut ay) = ((e.anchor % 3) as f32 / 2.0, (e.anchor / 3) as f32 / 2.0);
+    if let Some(t) = textures.get(&e.image).filter(|_| e.cover)
+    {
+        size = cover_size(Vector2 { x: t.width as f32, y: t.height as f32 }, parent);
+        (ax, ay) = (0.5, 0.5);
+    }
+    let r = Rectangle
     {
         x:      parent.x + parent.width * ax - size.x * ax + e.pos.x,
         y:      parent.y + parent.height * ay - size.y * ay + e.pos.y,
@@ -1597,6 +1619,19 @@ mod tests
         assert_eq!(f("Top", 0.5), ([0.0, 0.0, 20.0, 5.0], [100.0, 50.0, 40.0, 10.0]));
         assert_eq!(f("Bottom", 0.5), ([0.0, 5.0, 20.0, 5.0], [100.0, 60.0, 40.0, 10.0]));
         assert_eq!(f("Nope", 0.5).1, [100.0, 50.0, 40.0, 20.0]);
+    }
+
+    #[test]
+    fn cover_fills_the_area_keeping_proportions()
+    {
+        let area = |w, h| Rectangle { x: 0.0, y: 0.0, width: w, height: h };
+        let img  = Vector2 { x: 640.0, y: 360.0 };
+        // 4:3 window: the 16:9 image is as tall as the area, wider than it (cropped on the sides).
+        let s = cover_size(img, area(640.0, 480.0));
+        assert!((s.x - 480.0 * 16.0 / 9.0).abs() < 1e-3 && s.y == 480.0);
+        // Ultra-wide: as wide as the area.
+        let s = cover_size(img, area(1280.0, 360.0));
+        assert_eq!((s.x, s.y), (1280.0, 720.0));
     }
 
     #[test]

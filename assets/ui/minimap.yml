@@ -1,0 +1,11 @@
+# Minimap ronde (crates/sigmasix/src/ecs/systems/minimap.rs) : "view" = disque de la carte.
+# Même repère que hud.yml (640x360 Expand), décollée du bord comme le HUD (vignette de sang).
+Screen:
+  Size: [640, 360]
+  Scale: Expand
+Elements:
+  - Type: Container
+    Id: view
+    Anchor: TopRight
+    Position: [-22, 22]
+    Size: [100, 100]

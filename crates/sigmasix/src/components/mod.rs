@@ -515,3 +515,18 @@ impl Net for ShaderUniform
         })
     }
 }
+
+/// Dot drawn on the minimap at the entity's `Transform2D` (players, chests, airstrike target...).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MinimapMarker
+{
+    /// 0xRRGGBBAA.
+    pub color: u32,
+    /// Radius in minimap pixels (HUD reference size, scaled with the HUD).
+    pub size:  f32,
+    /// Out of range: stuck on the border instead of hidden (objectives).
+    pub edge:  bool,
+}
+
+net_struct!(MinimapMarker { color, size, edge });
+

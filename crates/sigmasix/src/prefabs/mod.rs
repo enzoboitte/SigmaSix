@@ -9,7 +9,7 @@ use raylib::ffi::Color;
 use sigma_ecs::{Entity, Registry};
 
 use crate::components::{
-    AmmoType, Collider, Enemy, FogOfWar, FollowTarget, Inventory, Player, Rigidbody,
+    AmmoType, Collider, Enemy, FogOfWar, FollowTarget, Inventory, MinimapMarker, Player, Rigidbody,
     ShaderComponent, ShaderUniform, Sprite, Tag, Transform2D, Wall, WeaponState,
 };
 use crate::render::layers;
@@ -107,6 +107,8 @@ pub fn make_player(r: &mut Registry, x: f32, y: f32) -> Entity
         },
     );
     r.add(e, FogOfWar::default());
+    // Other players are green on the minimap; the local one is drawn as an arrow instead.
+    r.add(e, MinimapMarker { color: 0x6fcf6fff, size: 3.0, edge: false });
     
     // Starts with a rifle in hand, a pistol in slot 2 and a shotgun in slot 3.
     let mut inventory = Inventory::default();
@@ -138,6 +140,17 @@ pub fn make_enemy(r: &mut Registry, x: f32, y: f32) -> Entity
     );
     r.get::<Collider>(e).is_trigger = true;
     r.add(e, Enemy { health: 100 });
+    e
+}
+
+/// A point on the minimap at (x, y), e.g. an airstrike target or a chest seen from afar.
+/// `color` is 0xRRGGBBAA, `size` a radius in minimap pixels; `edge` keeps it on the border when far.
+#[allow(dead_code)] // first users: airstrike and chests
+pub fn make_marker(r: &mut Registry, x: f32, y: f32, color: u32, size: f32, edge: bool) -> Entity
+{
+    let e = r.create();
+    r.add(e, Transform2D { x, y, ..Default::default() });
+    r.add(e, MinimapMarker { color, size, edge });
     e
 }
 
