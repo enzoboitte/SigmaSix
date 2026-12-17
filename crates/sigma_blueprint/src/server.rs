@@ -38,6 +38,17 @@ impl Blueprint
         bindings: impl Bindings,
     ) -> io::Result<()>
     {
+        if !self.screen.is_empty()
+            && (self.layout.is_empty()
+                || self.layout.len() > 262144
+                || self.screen.len() > 255
+                || self.layout.contains('\0')
+                || !sigma_yaml::parse(&self.layout).is_ok_and(|doc| {
+                    doc.is_map() && (doc.has("Elements") || doc.has("Label") || doc.has("Screen"))
+                }))
+        {
+            return Err(invalid(format!("Missing, invalid or oversized UI {}. Reimport it in Blueprint or place it next to the rules file.",self.screen)));
+        }
         let max = self.rules.max;
         server.install_system(
             max,
@@ -55,8 +66,9 @@ impl Blueprint
 #[derive(Default)]
 struct Display
 {
-    labels:  BTreeMap<String, String>,
-    pending: VecDeque<PacketWriter>,
+    sent_layout: bool,
+    labels:      BTreeMap<String, String>,
+    pending:     VecDeque<PacketWriter>,
 }
 impl Display
 {
@@ -88,6 +100,22 @@ impl Display
     ) -> io::Result<()>
     {
         let file = &game.graph.screen;
+        if !self.sent_layout
+        {
+            let mut rest = game.graph.layout.as_str();
+            while !rest.is_empty()
+            {
+                let mut end = rest.len().min(880);
+                while !rest.is_char_boundary(end)
+                {
+                    end -= 1;
+                }
+                let (chunk, next) = rest.split_at(end);
+                self.push(if next.is_empty() { 4 } else { 3 }, file, "", chunk)?;
+                rest = next;
+            }
+            self.sent_layout = true;
+        }
         for message in game.messages()
         {
             self.push(0, "", "", message)?;
@@ -237,6 +265,17 @@ macro_rules! sigmasix {
             }
             fn export(&self, r: &mut $crate::Registry, e: $crate::Entity, hp: i32)
             {
+                let pos = r.get_untracked::<$crate::Player>(e).position;
+                if let Some((x, y)) = pos
+                {
+                    if r.try_get_untracked::<Transform2D>(e)
+                        .is_some_and(|t| (t.x, t.y) != (x, y))
+                    {
+                        let t = r.get::<Transform2D>(e);
+                        t.x = x;
+                        t.y = y;
+                    }
+                }
                 if r.try_get_untracked::<Body>(e)
                     .is_some_and(|b| b.health != hp)
                 {

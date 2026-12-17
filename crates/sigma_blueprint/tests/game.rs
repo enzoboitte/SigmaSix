@@ -62,7 +62,9 @@ fn battle_royale()
         step(&mut g, &mut r, 20);
     }
     assert_eq!(g.state().phase, "finished");
+    assert!(g.state().finished);
     assert_eq!(g.state().winner, "J1");
+    assert_eq!(g.state().winners, [ids[0]]);
     assert_eq!(g.state().variables["bonus"], "1");
     let stats = r.get_untracked::<Stats>(ids[0]);
     assert_eq!((stats.kills, stats.score), (3, 10));
@@ -243,4 +245,66 @@ fn kill_milestones_are_per_player_and_survive_wait()
     assert_eq!(r.get_untracked::<Stats>(ids[0]).score, 20);
     assert_eq!(r.get_untracked::<Stats>(ids[1]).score, 10);
     assert_eq!(g.state().variables["bonus"], "3");
+}
+
+#[test]
+fn arena_rounds_and_placement()
+{
+    let src = include_str!("fixtures/arena.yml");
+    let (mut g, mut r, ids) = game(src, 2);
+    let [a, b] = ids[..]
+    else
+    {
+        unreachable!()
+    };
+    for round in 1..=3
+    {
+        assert_eq!(g.state().round, round);
+        assert!(g.active());
+        assert_eq!(r.get_untracked::<Player>(b).health, 100);
+        assert!(r.get_untracked::<Stats>(a).movement_locked);
+        let pos = r.get_untracked::<Player>(a).position.unwrap();
+        assert!([(100., 150.), (500., 300.)]
+            .iter()
+            .any(|&(x, y)| (pos.0 - x).hypot(pos.1 - y) <= 40.001));
+        r.get::<Player>(a).position = Some((999., 999.));
+        step(&mut g, &mut r, 2000);
+        assert_eq!(r.get_untracked::<Player>(a).position, Some(pos));
+        assert!(!r.get_untracked::<Stats>(a).movement_locked);
+        let (attacker, victim) = if round == 3 { (b, a) } else { (a, b) };
+        r.add(
+            victim,
+            Damage {
+                attacker: Some(attacker),
+                amount:   100,
+            },
+        );
+        step(&mut g, &mut r, 0);
+        if round < 3
+        {
+            assert!(g.state().intermission);
+            step(&mut g, &mut r, 2000);
+        }
+    }
+    assert!(g.state().finished);
+    assert_eq!(g.state().winners, [a]);
+    assert_eq!(r.get_untracked::<Stats>(a).wins, 2);
+    let (_, r, ids) = game(&src.replace("mode: radius", "mode: random"), 2);
+    for id in ids
+    {
+        assert!(
+            [(100., 150.), (500., 300.)].contains(&r.get_untracked::<Player>(id).position.unwrap())
+        );
+    }
+    let (mut g, mut r, ids) = game(
+        &src.replace("mode: radius", "mode: fixed")
+            .replace("duration: 0", "duration: 3"),
+        2,
+    );
+    assert_eq!(
+        r.get_untracked::<Player>(ids[0]).position,
+        Some((100., 150.))
+    );
+    step(&mut g, &mut r, 3000);
+    assert!(g.state().intermission);
 }

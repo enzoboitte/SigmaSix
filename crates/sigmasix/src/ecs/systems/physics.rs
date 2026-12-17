@@ -182,6 +182,13 @@ impl PhysicsSystem
                 let t = *reg.get::<Transform2D>(e);
                 reg.add(e, PreviousTransform2D { x: t.x, y: t.y });
 
+                if let Some(stats) = reg.try_get_untracked::<sigma_blueprint::Stats>(e)
+                {
+                    let pos = vector![t.x / ppm, t.y / ppm];
+                    if (body.translation() - pos).norm_squared() > 1e-10
+                    { body.set_translation(pos, true); }
+                    body.lock_translations(stats.movement_locked, true);
+                }
                 let angle   = t.angle * DEG2RAD;
                 let current = body.rotation().angle();
                 let diff    = (current - angle).sin().atan2((current - angle).cos());

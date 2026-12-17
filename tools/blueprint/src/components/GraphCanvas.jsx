@@ -21,8 +21,17 @@ export const types = {
   end: ['Fin', Flag, '#c3a0ff'],
 };
 
+function actionTitle(a) {
+  const dest =
+    a.mode === 'fixed'
+      ? '(' + a.points[0].x + ', ' + a.points[0].y + ')'
+      : a.points.length + ' pts' + (a.mode === 'radius' ? ' · r ' + a.radius : '');
+  return 'Téléporter → ' + dest;
+}
 function describe(a) {
   switch (a.type) {
+    case 'teleport':
+      return actionTitle(a);
     case 'showText':
       return a.element + ' ← ' + a.message;
     case 'hideText':

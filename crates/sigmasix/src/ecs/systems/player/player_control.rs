@@ -123,7 +123,8 @@ impl System for PlayerControlSystem
             if !r.has::<Rigidbody>(e) || !r.has::<Transform2D>(e)
             { continue; }
 
-            let speed = r.get::<Player>(e).speed;
+            let speed = if r.try_get_untracked::<sigma_blueprint::Stats>(e).is_some_and(|s| s.movement_locked)
+            { 0.0 } else { r.get::<Player>(e).speed };
             let rb    = r.get::<Rigidbody>(e);
             rb.vx     = dx * speed;
             rb.vy     = dy * speed;

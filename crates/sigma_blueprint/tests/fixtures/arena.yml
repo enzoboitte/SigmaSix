@@ -1,0 +1,153 @@
+version: 1
+name: Arène en trois manches
+rules:
+  rounds: 3
+  duration: 0
+  intermission: 2
+  min: 2
+  max: 2
+  delay: 30
+  fastAt: 2
+  fastDelay: 0
+  waiting: waiting
+  starting: starting
+  playing: playing
+  finished: finished
+variables:
+  - name: bonus
+    value: 0
+nodes:
+  - id: start
+    type: start
+    label: Début de partie
+    position:
+      x: 0
+      y: 0
+  - id: welcome
+    type: action
+    label: Annonce
+    actions:
+      - type: broadcastMessage
+        message: "En jeu · {players} joueurs"
+    position:
+      x: 295
+      y: 0
+  - id: kill
+    type: event
+    event: kill
+    label: Joueur éliminé
+    position:
+      x: 0
+      y: 185
+  - id: streak
+    type: condition
+    label: Palier de kills
+    condition:
+      metric: killsEvery
+      every: 3
+      min: ~
+      max: ~
+    position:
+      x: 295
+      y: 185
+  - id: reward
+    type: action
+    label: Prime
+    actions:
+      - type: addScore
+        target: actor
+        amount: 10
+      - type: addVariable
+        variable: bonus
+        value: 1
+      - type: broadcastMessage
+        message: "{player} · +10 points"
+    position:
+      x: 590
+      y: 185
+  - id: survivor
+    type: event
+    event: survivor
+    label: Dernier en vie
+    position:
+      x: 0
+      y: 390
+  - id: win
+    type: action
+    label: Victoire
+    actions:
+      - type: declareWinner
+        target: actor
+      - type: broadcastMessage
+        message: "{winner} remporte la manche !"
+    position:
+      x: 295
+      y: 390
+  - id: end
+    type: end
+    label: Fin de manche
+    position:
+      x: 590
+      y: 390
+  - type: event
+    id: spawn
+    event: roundStart
+    label: Nouvelle manche
+    position:
+      x: 0
+      y: 600
+  - type: action
+    id: ready
+    label: Placement
+    position:
+      x: 295
+      y: 600
+    actions:
+      - type: teleport
+        target: all
+        mode: radius
+        points:
+          - x: 100
+            y: 150
+          - x: 500
+            y: 300
+        radius: 40
+      - type: lockMovement
+        target: all
+      - type: showText
+        element: status
+        target: all
+        message: "Manche {round}/{rounds} · {player} · {wins} victoires"
+      - type: wait
+        amount: 2
+      - type: unlockMovement
+        target: all
+edges:
+  - from: start
+    to: welcome
+    label: ~
+  - from: kill
+    to: streak
+    label: ~
+  - from: streak
+    to: reward
+    label: "true"
+  - from: survivor
+    to: win
+    label: ~
+  - from: win
+    to: end
+    label: ~
+  - from: spawn
+    to: ready
+    label: ~
+ui:
+  file: arena_screen.yml
+  labels:
+    - id: status
+      text: "{player} · {players}"
+    - id: score
+      text: "Points · {score}"
+    - id: kills
+      text: "Éliminations · {kills}"
+  source: "# Interface de jeu de la partie en trois manches\nScreen:\n  Size: [640, 360]\n  Scale: Expand\nStyles:\n  MatchStatus:\n    TextSize: 14\n    TextColor: \"#f6d891\"\n    Align: Center\n    BorderWidth: 0\n  ScoreCounter:\n    TextSize: 12\n    TextColor: \"#ffffff\"\n    Align: Center\n    BorderWidth: 0\nElements:\n  - Type: Container\n    Anchor: Top\n    Position: [0, 20]\n    Size: [300, 24]\n    Children:\n      - Type: Label\n        Id: status\n        Anchor: Center\n        Position: [0, 0]\n        Size: [300, 24]\n        Text: \"{player} · {players}\"\n        Style: MatchStatus\n  - Type: Label\n    Id: score\n    Anchor: Bottom\n    Position: [-170, -20]\n    Size: [240, 24]\n    Text: \"Points · {score}\"\n    Style: ScoreCounter\n    Visible: false\n  - Type: Label\n    Id: kills\n    Anchor: Bottom\n    Position: [170, -20]\n    Size: [240, 24]\n    Text: \"Éliminations · {kills}\"\n    Style: ScoreCounter\n    Visible: false\n"

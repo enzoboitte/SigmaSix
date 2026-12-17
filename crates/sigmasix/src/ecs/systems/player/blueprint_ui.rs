@@ -1,4 +1,4 @@
-//! Per-session client presentation. Only local UI Editor files supply layout and styling.
+//! Per-session presentation. Remote layouts stay in memory.
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -16,6 +16,7 @@ const NOTICE_LIFETIME: Duration = Duration::from_secs(5);
 pub(super) struct BlueprintUi
 {
     // Blueprint imports one screen per game. Cache even a failed load to avoid disk I/O every tick.
+    incoming:      String,
     overlay:       Option<(String, Option<Screen>)>,
     /// Blueprint texts on `hud.yml` labels, re-applied after the game's own updates.
     hud:           BTreeMap<String, String>,
@@ -108,6 +109,24 @@ impl BlueprintUi
     {
         let (file, id, text) = match message
         {
+            DisplayMessage::Layout { file, chunk, last } =>
+            {
+                if self.incoming.len() + chunk.len() > 262144
+                {
+                    self.incoming.clear();
+                    return;
+                }
+                self.incoming.push_str(&chunk);
+                if last
+                {
+                    let source = std::mem::take(&mut self.incoming);
+                    let screen = Screen::remote_labels(&source)
+                        .map_err(|e| eprintln!("[blueprint] {e}"))
+                        .ok();
+                    self.overlay = Some((file, screen));
+                }
+                return;
+            }
             DisplayMessage::Announcement(text) =>
             {
                 self.notices.push_front((now + NOTICE_LIFETIME, text));
@@ -187,6 +206,47 @@ impl BlueprintUi
 mod tests
 {
     use super::*;
+    #[test]
+    fn streamed_screen_works_without_local_assets()
+    {
+        let root = Path::new("nonexistent/ui");
+        let mut ui = BlueprintUi::default();
+        let now = Instant::now();
+        let file = "remote.yml".to_owned();
+        for (chunk, last) in [
+            ("Elements:\n  - Type: Label\n    Id: status\n", false),
+            (
+                "    Position: [11, 42]\n    Action: ignored\n    Image: ignored.png\n",
+                true,
+            ),
+        ]
+        {
+            ui.accept(
+                root,
+                DisplayMessage::Layout {
+                    file: file.clone(),
+                    chunk: chunk.into(),
+                    last,
+                },
+                now,
+            );
+        }
+        ui.accept(
+            root,
+            DisplayMessage::Show {
+                file,
+                id: "status".into(),
+                text: "Manche 2".into(),
+            },
+            now,
+        );
+        let screen = ui.overlay.as_mut().unwrap().1.as_mut().unwrap();
+        let label = screen.find("status").unwrap();
+        assert_eq!((label.pos.x, label.pos.y), (11., 42.));
+        assert!(label.visible && label.action.is_empty() && label.image.is_empty());
+        assert_eq!(label.text, "Manche 2");
+    }
+
     #[test]
     fn nested_label_is_updated_hidden_and_shown_again()
     {

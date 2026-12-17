@@ -155,12 +155,13 @@ struct InlineParser<'a>
     text: &'a [u8],
     line: i32,
     pos:  usize,
+    depth: usize,
 }
 
 impl<'a> InlineParser<'a>
 {
     fn new(text: &'a [u8], line: i32) -> Self
-    { InlineParser { text, line, pos: 0 } }
+    { InlineParser { text, line, pos: 0, depth: 0 } }
 
     fn parse_value(mut self) -> Result<Node>
     {
@@ -212,8 +213,15 @@ impl<'a> InlineParser<'a>
         self.skip_spaces();
         match self.peek()
         {
-            b'[' => self.flow_sequence(),
-            b'{' => self.flow_map(),
+            b'[' | b'{' =>
+            {
+                if self.depth >= 64
+                { return Err(Error::new("nesting limit", self.line)); }
+                self.depth += 1;
+                let result = if self.peek() == b'[' { self.flow_sequence() } else { self.flow_map() };
+                self.depth -= 1;
+                result
+            }
             b'"' | b'\'' => Ok(Node::from(to_string(&self.quoted()?))),
             _ =>
             {
@@ -421,6 +429,8 @@ impl BlockParser
     fn block(&mut self, indent: usize) -> Result<Node>
     {
         let line = &self.lines[self.idx];
+        if indent > 128
+        { return Err(Error::new("indentation limit", line.number)); }
         if is_seq_item(&line.text)
         { return self.sequence(indent); }
         if find_key_colon(&line.text).is_some()

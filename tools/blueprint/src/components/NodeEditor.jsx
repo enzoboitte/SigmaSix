@@ -63,6 +63,9 @@ export const ACTION_LABELS = Object.freeze({
   addVariable: 'Modifier une variable de…',
   showText: 'Afficher un texte UI',
   hideText: 'Masquer un texte UI',
+  teleport: 'Téléporter',
+  lockMovement: 'Bloquer les déplacements',
+  unlockMovement: 'Autoriser les déplacements',
   killPlayer: 'Tuer des joueurs',
   eliminatePlayer: 'Éliminer des joueurs',
   revivePlayer: 'Ressusciter',
@@ -123,6 +126,7 @@ const BOUNDS = Object.freeze({
  */
 export function boundLabels(metric) {
   if (['variable', 'remaining'].includes(metric)) return { min: 'Minimum', max: 'Maximum' };
+  if (['round', 'rounds', 'wins'].includes(metric)) return { min: 'Minimum', max: 'Maximum' };
   if (metric === 'score') return { min: 'Score min', max: 'Score max' };
   if (metric === 'roundTime') return { min: 'Temps min (s)', max: 'Temps max (s)' };
   if (metric === 'days') {
@@ -312,6 +316,81 @@ export default function NodeEditor({ bp, node, onChange, disabled = false }) {
   /** Rendu d'un paramètre d'action. */
   const renderParam = (action, index, param) => {
     const id = `node-editor-action-${index}-${param}`;
+    if (param === 'mode')
+      return (
+        <label key={param}>
+          Destination
+          <select
+            className="select"
+            value={action.mode}
+            onChange={(e) => updateActionParam(index, param, e.target.value)}
+          >
+            <option value="fixed">Point précis</option>
+            <option value="random">Point aléatoire parmi la liste</option>
+            <option value="radius">Dans un rayon autour d’un point tiré au sort</option>
+          </select>
+        </label>
+      );
+    if (param === 'points') {
+      const points = action.points;
+      const save = (next) => updateActionParam(index, 'points', next);
+      return (
+        <div key={param}>
+          {points.slice(0, action.mode === 'fixed' ? 1 : points.length).map((pt, i) => (
+            <div className="line" key={i}>
+              {['x', 'y'].map((k) => (
+                <label key={k}>
+                  {k.toUpperCase()} {i + 1}
+                  <input
+                    type="number"
+                    className="input"
+                    value={pt[k]}
+                    onChange={(e) =>
+                      save(
+                        points.map((p, j) =>
+                          j === i
+                            ? { ...p, [k]: e.target.value === '' ? '' : Number(e.target.value) }
+                            : p,
+                        ),
+                      )
+                    }
+                  />
+                </label>
+              ))}
+              {action.mode !== 'fixed' && points.length > 1 && (
+                <button className="btn" onClick={() => save(points.filter((_, j) => i !== j))}>
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+          {action.mode !== 'fixed' && (
+            <button
+              className="btn btn-sm"
+              disabled={points.length >= 64}
+              onClick={() => save([...points, { x: 0, y: 0 }])}
+            >
+              + Ajouter un point
+            </button>
+          )}
+        </div>
+      );
+    }
+    if (param === 'radius')
+      return action.mode === 'radius' ? (
+        <label key={param}>
+          Rayon
+          <input
+            className="input"
+            type="number"
+            min="0"
+            value={action.radius}
+            onChange={(e) =>
+              updateActionParam(index, param, e.target.value === '' ? '' : Number(e.target.value))
+            }
+          />
+        </label>
+      ) : null;
     if (param === 'amount') {
       return (
         <NumberField

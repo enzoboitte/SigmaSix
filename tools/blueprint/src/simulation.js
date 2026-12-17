@@ -30,7 +30,10 @@ function compare(left, op, right) {
 export class Match {
   constructor(bp) {
     this.bp = bp;
-    this.rules = bp.rules ?? defaults;
+    this.rules = { ...defaults, ...bp.rules };
+    this.round = 1;
+    this.winners = [];
+    this.intermission = false;
     this.state = this.rules.waiting;
     this.time = this.roundTime = this.remaining = this.serial = 0;
     this.days = 1;
@@ -50,6 +53,9 @@ export class Match {
   values(p) {
     return {
       ...this.variables,
+      round: this.round,
+      rounds: this.rules.rounds,
+      wins: p?.wins ?? 0,
       state: this.state,
       players: this.players.length,
       playersAlive: this.alive.length,
@@ -89,7 +95,41 @@ export class Match {
     this.note(state);
     this.emit('state');
   }
+  endRound() {
+    if (this.intermission || this.state === this.rules.finished) return;
+    this.queue = [];
+    for (const p of this.winners) p.wins++;
+    this.emit('roundEnd', this.winners[0]);
+    if (this.round >= this.rules.rounds) {
+      if (this.rules.rounds > 1) {
+        const best = Math.max(0, ...this.players.map((p) => p.wins));
+        this.winner = this.players
+          .filter((p) => best && p.wins === best)
+          .map((p) => p.name)
+          .join(', ');
+      }
+      this.transition(this.rules.finished);
+    } else {
+      this.intermission = true;
+      this.remaining = this.rules.intermission;
+      this.transition(this.rules.starting);
+    }
+  }
   lobby() {
+    if (this.intermission) {
+      if (this.remaining) return;
+      this.intermission = false;
+      this.round++;
+      this.roundTime = 0;
+      this.queue = [];
+      this.winner = '';
+      this.winners = [];
+      this.lastKiller = null;
+      for (const p of this.players) Object.assign(p, { hp: 100, zones: {}, locked: false });
+      this.transition(this.rules.playing);
+      this.emit('roundStart');
+      return;
+    }
     const r = this.rules;
     if (this.active || this.state === r.finished) return;
     if (this.players.length < r.min) {
@@ -103,6 +143,7 @@ export class Match {
     if (!this.remaining) {
       this.transition(r.playing);
       this.emit('start');
+      this.emit('roundStart');
     } else if (!starting) {
       this.transition(r.starting);
       this.emit('countdown');
@@ -112,6 +153,8 @@ export class Match {
     if (this.players.length >= this.rules.max || this.state === this.rules.finished) return;
     const p = {
       name: 'J' + ++this.serial,
+      wins: 0,
+      locked: false,
       hp: 100,
       score: 0,
       kills: 0,
@@ -156,6 +199,7 @@ export class Match {
     this.survivor(before);
   }
   move(p, x, y) {
+    if (p.locked) return;
     p.x = x;
     p.y = y;
     for (const node of this.bp.nodes) {
@@ -185,6 +229,10 @@ export class Match {
         this.lobby();
       }
       this.run();
+      if (this.active && this.rules.duration && this.roundTime >= this.rules.duration) {
+        this.endRound();
+        this.run();
+      }
       for (const id of this.trace) path.add(id);
     }
     this.trace = [...path];
@@ -234,6 +282,7 @@ export class Match {
         this.days += a.amount;
         return;
       case 'declareWinner':
+        this.winners = targets;
         this.winner = targets.map((p) => p.name).join(', ');
         return;
       case 'broadcastMessage':
@@ -242,6 +291,19 @@ export class Match {
     }
     for (const p of targets) {
       switch (a.type) {
+        case 'lockMovement':
+        case 'unlockMovement':
+          p.locked = a.type === 'lockMovement';
+          break;
+        case 'teleport': {
+          const pt = a.points[a.mode === 'fixed' ? 0 : Math.floor(Math.random() * a.points.length)];
+          const angle = Math.random() * 2 * Math.PI;
+          const radius = a.mode === 'radius' ? Math.sqrt(Math.random()) * a.radius : 0;
+          p.x = pt.x + radius * Math.cos(angle);
+          p.y = pt.y + radius * Math.sin(angle);
+          p.zones = {};
+          break;
+        }
         case 'addScore':
           p.score += a.amount;
           break;
@@ -299,8 +361,7 @@ export class Match {
       const [{ node, ctx, index }] = this.queue.splice(i, 1);
       this.trace.push(node.id);
       if (node.type === 'end') {
-        this.transition(this.rules.finished);
-        this.queue = this.queue.filter((job) => job.node.type === 'event' && job.node.event === 'state');
+        this.endRound();
         continue;
       }
       let branch = null;

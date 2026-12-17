@@ -1,0 +1,46 @@
+# Résultat de fin de partie (crates/sigmasix/src/menu/mod.rs, ResultScreen).
+# "title" passe à logo/defaite.png pour les perdants ; "winner" reçoit le nom du gagnant.
+Screen:
+  Size: [640, 360]
+  Scale: Expand
+Elements:
+  # Assombrit le jeu derrière l'écran (même fond que le menu pause).
+  - Type: Image
+    Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Background.png
+    Cover: true
+    Tint: "#ffffffb4"
+  - Type: Container
+    Anchor: Center
+    Size: [640, 360]
+    Children:
+      - Type: Image
+        Id: title
+        Anchor: Top
+        Position: [0, 52]
+        Size: [234, 78]
+        Image: logo/victoire.png
+      - Type: Label
+        Id: winner
+        Anchor: Top
+        Position: [0, 140]
+        Size: [300, 20]
+        Text: GAGNANT
+        Style: MenuTitle
+      - Type: Button
+        Text: REJOUER
+        Anchor: Top
+        Position: [0, 172]
+        Size: [200, 36]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuButton
+        Action: Replay
+      - Type: Button
+        Text: MENU PRINCIPAL
+        Anchor: Top
+        Position: [0, 216]
+        Size: [200, 36]
+        Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+        Slice: [4, 4, 4, 4]
+        Style: MenuButton
+        Action: Menu

@@ -5,10 +5,14 @@ pub mod servers;
 
 use nbnetv2::Endpoint;
 use raylib::ffi;
+use sigma_ecs::Registry;
 use sigma_ui::Screen;
 use sigma_yaml::Node;
 
+use crate::components::MatchResult;
 use crate::core::keybinds::{self, ACTIONS};
+use crate::net::local_player;
+use crate::End;
 use servers::{Servers, Status};
 
 const SETTINGS: &str = "user/settings.yml";
@@ -407,4 +411,65 @@ impl Drop for PauseMenu
 {
     fn drop(&mut self)
     { keybinds::set_blocked(false); }
+}
+
+/// End-of-match screen: victory or defeat image, winner, Replay / Main menu.
+pub struct ResultScreen
+{
+    screen: Screen,
+    /// `Some(won)` while shown.
+    shown:  Option<bool>,
+}
+
+impl ResultScreen
+{
+    pub fn new() -> Self
+    {
+        Self
+        {
+            screen: Screen::new("assets/ui/result.yml"),
+            shown:  None,
+        }
+    }
+
+    /// Once per frame, before the game reads its inputs; true while the match is over.
+    pub fn input(&mut self, r: &Registry) -> bool
+    {
+        let result = local_player(r)
+            .and_then(|e| r.try_get_untracked::<MatchResult>(e).map(|m| m.clone()))
+            .filter(|m| m.finished);
+        let Some(result) = result
+        else
+        {
+            self.shown = None;
+            return false;
+        };
+        if self.shown != Some(result.won)
+        {
+            let title = if result.won
+            { "logo/victoire.png" }
+            else
+            { "logo/defaite.png" };
+            self.screen.set_image("title", title);
+            let winner = if result.winner.is_empty()
+            { "PARTIE TERMINEE".to_string() }
+            else
+            { format!("GAGNANT : {}", result.winner) };
+            self.screen.set_text("winner", &winner);
+            self.shown = Some(result.won);
+        }
+        // The game is over for this player: its keys no longer move or shoot.
+        keybinds::set_blocked(true);
+        true
+    }
+
+    /// Draws over the game (inside BeginDrawing); the player's choice, if any.
+    pub fn draw(&mut self) -> Option<End>
+    {
+        self.shown?;
+        self.screen.draw();
+        if self.screen.triggered("Replay")
+        { return Some(End::Replay); }
+        self.screen.triggered("Menu").then_some(End::Menu)
+    }
 }

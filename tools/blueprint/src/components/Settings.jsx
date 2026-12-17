@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Users, Timer, Monitor, Braces, Waypoints } from 'lucide-react';
-import { readScreen } from '../match.js';
+import { readScreen, defaults } from '../match.js';
 import { literal } from '../simulation.js';
 
 export default function Settings({ bp, update }) {
@@ -14,7 +14,7 @@ export default function Settings({ bp, update }) {
             <input
               className="input"
               type={numeric ? 'number' : 'text'}
-              value={bp.rules[k]}
+              value={bp.rules[k] ?? defaults[k]}
               onChange={(e) =>
                 update({
                   rules: {
@@ -62,6 +62,18 @@ export default function Settings({ bp, update }) {
       <p className="field-hint">
         Dès {bp.rules.fastAt} joueurs, le temps restant passe à {bp.rules.fastDelay} s au maximum. Sous{' '}
         {bp.rules.min} joueurs, le décompte s’annule.
+      </p>
+      <h2>
+        <Waypoints />
+        Manches
+      </h2>
+      {fields(
+        { rounds: 'Nombre de manches', duration: 'Durée (s)', intermission: 'Pause entre manches (s)' },
+        true,
+      )}
+      <p className="field-hint">
+        Durée 0 pour jouer jusqu’au nœud Fin. Les scores se cumulent. Le plus de manches gagnées
+        détermine la victoire.
       </p>
       <h2>
         <Waypoints />
@@ -116,7 +128,10 @@ export default function Settings({ bp, update }) {
       {bp.ui ? (
         <>
           <p className="field-hint">
-            Sur chaque client, placez l’écran dans <code>assets/ui/{bp.ui.file}</code>.
+            <code>{bp.ui.file}</code> ·{' '}
+            {bp.ui.source
+              ? 'Écran intégré et envoyé à la connexion.'
+              : 'Réimportez cet écran pour l’intégrer au YAML.'}
           </p>
           <code>{bp.ui.labels.map((l) => l.id).join(' · ')}</code>
         </>

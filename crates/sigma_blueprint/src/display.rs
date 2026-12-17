@@ -6,6 +6,12 @@ pub(crate) const MAGIC: &[u8; 4] = b"SBP1";
 #[derive(Debug, PartialEq, Eq)]
 pub enum DisplayMessage
 {
+    Layout
+    {
+        file:  String,
+        chunk: String,
+        last:  bool,
+    },
     Announcement(String),
     Show
     {
@@ -40,6 +46,11 @@ impl DisplayMessage
         }
         match kind
         {
+            3 | 4 if !file.is_empty() && id.is_empty() => Some(Self::Layout {
+                file,
+                chunk: text,
+                last: kind == 4,
+            }),
             0 if file.is_empty() && id.is_empty() => Some(Self::Announcement(text)),
             1 if !file.is_empty() && !id.is_empty() => Some(Self::Show { file, id, text }),
             2 if !file.is_empty() && !id.is_empty() && text.is_empty() =>

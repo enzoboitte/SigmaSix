@@ -530,3 +530,17 @@ pub struct MinimapMarker
 
 net_struct!(MinimapMarker { color, size, edge });
 
+
+/// End of a Blueprint match, seen by one player. Set by the server, replicated so the
+/// client shows its result screen.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MatchResult
+{
+    pub finished: bool,
+    /// This player is among the declared winners.
+    pub won:      bool,
+    /// Winner names as Blueprint wrote them ("J1, J2"), empty without `declareWinner`.
+    pub winner:   String,
+}
+
+net_struct!(MatchResult { finished, won, winner });

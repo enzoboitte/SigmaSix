@@ -35,7 +35,8 @@ export default function SimulationPanel({ bp, setTrace }) {
     <section className="sim-panel">
       <div className="sim-header">
         <strong>
-          {m.state} · {m.remaining ? m.remaining + ' s' : m.roundTime + ' s'}
+          Manche {m.round}/{m.rules.rounds} · {m.state} ·{' '}
+          {m.remaining ? m.remaining + ' s' : m.roundTime + ' s'}
         </strong>
         <button className="btn btn-sm" onClick={reset}>
           Réinitialiser
@@ -95,7 +96,7 @@ export default function SimulationPanel({ bp, setTrace }) {
                     <button
                       key={n.id}
                       className="btn btn-sm"
-                      disabled={!actor.hp || !m.active}
+                      disabled={actor.locked || !actor.hp || !m.active}
                       onClick={() => act(() => m.move(actor, n.zone.x, n.zone.y))}
                     >
                       {n.zone.name} · {Math.min(actor.zones[n.id] ?? 0, n.zone.seconds)}/{n.zone.seconds}{' '}
@@ -113,6 +114,10 @@ export default function SimulationPanel({ bp, setTrace }) {
       </fieldset>
       {actor && (
         <>
+          <div>
+            {actor.locked ? 'Déplacements bloqués' : 'Déplacements libres'} ·{' '}
+            {actor.x == null ? 'Position inconnue' : Math.round(actor.x) + ', ' + Math.round(actor.y)}
+          </div>
           <h3>Affichage de {actor.name}</h3>
           {Object.entries(actor.hud).map(([id, text]) => (
             <div className="hud" key={id}>

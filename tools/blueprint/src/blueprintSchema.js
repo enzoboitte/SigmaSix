@@ -88,7 +88,7 @@ export const CONDITION_METRICS = Object.freeze([
   'days',
   'playersAlive',
   'score',
-  'roundTime', 'players', 'remaining', 'variable', 'state',
+  'round', 'rounds', 'wins', 'roundTime', 'players', 'remaining', 'variable', 'state',
 ]);
 
 /** Actions connues pour un nœud de type `action`. */
@@ -105,7 +105,7 @@ export const ACTION_TYPES = Object.freeze([
   'setGameState',
   'declareWinner',
   'wait',
-  'broadcastMessage', 'setVariable', 'addVariable', 'showText', 'hideText',
+  'broadcastMessage', 'setVariable', 'addVariable', 'showText', 'hideText', 'teleport', 'lockMovement', 'unlockMovement',
 ]);
 
 /** Cibles possibles d'une action. */
@@ -138,12 +138,16 @@ export const ACTION_PARAMS = Object.freeze({
   setVariable: Object.freeze(['variable', 'value']),
   addVariable: Object.freeze(['variable', 'value']),
   showText: Object.freeze(['element', 'message', 'target']),
+  teleport: Object.freeze(['target', 'mode', 'points', 'radius']),
+  lockMovement: Object.freeze(['target']),
+  unlockMovement: Object.freeze(['target']),
   hideText: Object.freeze(['element', 'target']),
   broadcastMessage: Object.freeze(['message']),
 });
 
 /** Valeurs par défaut des paramètres d'action. */
 const PARAM_DEFAULTS = Object.freeze({
+  mode: 'fixed', points: [{ x: 400, y: 300 }], radius: 50,
   amount: 1,
   target: 'random',
   item: 'objet',
@@ -171,7 +175,7 @@ export const LIMITS = Object.freeze({
  */
 export function conditionBounds(metric) {
   if (metric === 'variable') return { min: -999999, max: 999999 };
-  return ['score', 'roundTime', 'remaining', 'days'].includes(metric) ? LIMITS.conditionValue : LIMITS.kills;
+  return ['round', 'rounds', 'wins', 'score', 'roundTime', 'remaining', 'days'].includes(metric) ? LIMITS.conditionValue : LIMITS.kills;
 }
 
 /**
@@ -184,7 +188,7 @@ export function conditionBounds(metric) {
 export function createAction(type = ACTION_TYPES[0]) {
   const t = ACTION_TYPES.includes(type) ? type : ACTION_TYPES[0];
   const action = { type: t };
-  for (const param of ACTION_PARAMS[t]) action[param] = PARAM_DEFAULTS[param];
+  for (const param of ACTION_PARAMS[t]) action[param] = structuredClone(PARAM_DEFAULTS[param]);
   return action;
 }
 
@@ -314,7 +318,7 @@ function normalizeAction(raw, custom) {
   if (params.includes('message')) {
     action.message = typeof src.message === 'string' ? src.message : PARAM_DEFAULTS.message;
   }
-  for (const key of ['variable', 'element', 'value']) {
+  for (const key of ['variable', 'element', 'value', 'mode', 'points', 'radius']) {
     if (params.includes(key)) action[key] = src[key] ?? PARAM_DEFAULTS[key];
   }
   for (const [key, value] of Object.entries(src)) {
@@ -704,6 +708,7 @@ function validateMatch(bp, err) {
     err('Respectez 1 ≤ minimum ≤ seuil rapide ≤ maximum ≤ 64.');
   if (!integer(r.delay, 0) || !integer(r.fastDelay, 0, r.delay))
     err('Le délai rapide doit être compris entre 0 et le délai normal (9 999 s maximum).');
+  if (!integer(r.rounds??1,1,999)||!integer(r.intermission??5,1)||!integer(r.duration??0,0)) err('Manches entre 1 et 999, pause de 1 à 9999 s et durée de 0 à 9999 s.');
   const states = [r.waiting, r.starting, r.playing, r.finished];
   if (states.some(s => typeof s !== 'string' || !s.trim()) || new Set(states).size !== 4)
     err('Les quatre états doivent être renseignés et distincts.');
@@ -716,7 +721,10 @@ function validateMatch(bp, err) {
       err('Variable invalide, réservée ou en double — ' + v?.name);
     else vars.add(v.name);
   }
-  if (bp.ui != null && (typeof bp.ui.file !== 'string' || !bp.ui.file || !Array.isArray(bp.ui.labels) ||
+  if (bp.ui != null && (typeof bp.ui.file !== 'string' || !/^([^/\\:]+)\.ya?ml$/.test(bp.ui.file) ||
+    new TextEncoder().encode(bp.ui.file).length > 255 ||
+    (bp.ui.source != null && (typeof bp.ui.source !== 'string' || new TextEncoder().encode(bp.ui.source).length > 262144)) ||
+    !Array.isArray(bp.ui.labels) ||
     bp.ui.labels.some(l => typeof l?.id !== 'string' || !l.id || typeof l.text !== 'string')))
     err('Référence UI invalide.');
   const checkVar = name => { if (!vars.has(name)) err('Variable inconnue — ' + name); };
@@ -744,6 +752,14 @@ function validateMatch(bp, err) {
       if (['setVariable','addVariable'].includes(a.type)) {
         checkVar(a.variable);
         if (!isValue(a.value) || (a.type === 'addVariable' && (a.value === '' || !Number.isFinite(Number(a.value))))) err('Valeur invalide — ' + n.id);
+      }
+      if (a.type === 'teleport') {
+        const valid = x => Number.isFinite(x) && Math.abs(x) <= 1e7;
+        if (!['fixed', 'random', 'radius'].includes(a.mode) ||
+          !Array.isArray(a.points) || !a.points.length || a.points.length > 64 ||
+          a.points.some(p => !valid(p?.x) || !valid(p?.y)) ||
+          (a.mode === 'radius' && (!valid(a.radius) || a.radius < 0)))
+          err('Destination de téléportation invalide — ' + n.id);
       }
       if (['showText','hideText'].includes(a.type) && !bp.ui?.labels?.some?.(l => l?.id === a.element))
         err('Importez un écran et choisissez un Label — ' + n.id);

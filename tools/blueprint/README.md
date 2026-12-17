@@ -10,7 +10,7 @@ Depuis `tools/blueprint`, lancer `npm ci` puis `npm run dev`. Le site fonctionne
 ## Construire une partie
 
 1. Dans **Partie**, régler les limites du salon et les deux délais. Le délai rapide plafonne le temps restant lorsque le seuil est atteint. Passer sous le minimum annule le décompte. Les quatre noms d’état sont libres et distincts. L’action de changement d’état accepte aussi un état intermédiaire, par exemple `prolongation`.
-2. Cliquer sur un type pour ajouter un nœud. Tirer un lien de sa sortie vers l’entrée du suivant. **Début** s’exécute à la fin du décompte. Les **Événements** constituent des entrées indépendantes. Les liens sortants d’une même prise déclenchent plusieurs branches. Une sortie libre termine la branche. **Fin** termine la partie.
+2. Cliquer sur un type pour ajouter un nœud. Tirer un lien de sa sortie vers l’entrée du suivant. **Début** s’exécute à la fin du décompte. Les **Événements** constituent des entrées indépendantes. Les liens sortants d’une même prise déclenchent plusieurs branches. Une sortie libre termine la branche. **Fin** termine la manche en cours.
 3. Les bornes d’une condition sont inclusives. Combiner les tests avec ET ou OU, ou relier plusieurs conditions pour imbriquer les décisions. Pour une égalité numérique, donner la même valeur aux deux bornes. Une action **Attendre** suspend sa branche et conserve le joueur actif.
 4. Le joueur actif est le tueur pour une élimination, la victime pour une mort, l’occupant pour une zone et le survivant pour une victoire par élimination. Les événements globaux comme **Début** n’ont pas de joueur actif. Choisir alors une cible comme **Tous**.
 5. Les variables de partie sont partagées. Utiliser un identifiant sans espace, par exemple `captures`. Les compteurs `score`, `kills` et `deaths` sont individuels. Le simulateur avance manuellement et surligne le parcours. Toute modification du graphe réinitialise la simulation.
@@ -24,7 +24,21 @@ Relier **Événement → Élimination** à **Condition → Tous les N kills** et
 
 Dans UI Editor, placer des éléments **Label** avec des **Id** uniques, puis exporter l’écran. Dans **Partie → Écran UI Editor**, importer son YAML. Ajouter une action **Afficher un texte UI**, choisir le Label, le destinataire et le message, par exemple `{player} · {score} pts · {state}`. Un message vide reprend le texte du Label. Les valeurs sont recalculées pour chaque destinataire. **Masquer un texte UI** retire le texte.
 
-La définition du mini-jeu conserve le nom du fichier, les identifiants et les textes par défaut. Sur chaque client, placer le YAML de l’écran dans `assets/ui/` sous le nom importé. Le serveur envoie les textes et leur cible. Le client lit localement les positions, les ancrages et les styles. Réimporter l’écran après modification des identifiants ou des textes par défaut. La simulation affiche les valeurs résolues sans reproduire la mise en page du jeu.
+L’import depuis UI Editor intègre le YAML de l’écran dans `ui.source` (256 Kio maximum). À chaque connexion, le serveur envoie cet écran avant les textes. Le client conserve la mise en page en mémoire pour la session. Il applique les positions, ancrages et styles de texte sans charger d’images, de polices ou d’actions distantes. Pour un ancien Blueprint, réimporter l’écran puis exporter de nouveau, ou placer son fichier à côté des règles ou dans `assets/ui/` sur le serveur. Le nom `hud.yml` reste réservé au HUD local de SigmaSix.
+
+## Manches et placement
+
+Dans **Partie → Manches**, régler le nombre de manches (1 par défaut), la durée en secondes (0 pour une durée libre) et la pause (5 secondes par défaut). **Début** ne se déclenche qu’une fois. **Début de manche** se déclenche à chaque manche, y compris la première. Le nœud **Fin** ou la limite de temps déclenche **Fin de manche**. Déclarer le vainqueur avant **Fin** pour créditer sa victoire. Sans vainqueur déclaré, personne ne marque de victoire.
+
+Les joueurs récupèrent leurs PV à chaque nouvelle manche. Le blocage, le temps de présence dans les zones et les attentes de la manche précédente sont annulés. Les scores, éliminations et variables persistent. Les textes et les conditions peuvent utiliser `round`, `rounds` et `wins`. À la fin de la partie, les joueurs qui ont gagné le plus de manches partagent la victoire en cas d’égalité.
+
+Exemple de branche pour préparer chaque départ avec la cible **Tous**
+
+**Début de manche → Téléporter → Bloquer les déplacements → Attendre 2 s → Autoriser les déplacements**.
+
+La téléportation utilise un point précis, un tirage parmi 1 à 64 points ou un tirage uniforme dans un disque autour d’un des points. Le tirage se fait par joueur. Utiliser les coordonnées du monde et choisir des zones dégagées. Plusieurs joueurs peuvent tomber sur le même point. Le blocage des déplacements laisse libres la visée et le tir.
+
+Importer [arena.yml](../../crates/sigma_blueprint/tests/fixtures/arena.yml) pour essayer une partie à deux joueurs en trois manches.
 
 ## Vérification
 

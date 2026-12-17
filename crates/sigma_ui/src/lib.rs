@@ -723,7 +723,127 @@ impl Screen
 
     fn load_inner(&mut self, path: &str, labels_only: bool) -> Result<(), String>
     {
-        let doc  = sigma_yaml::load_file(path)?;
+        self.load_doc(path, labels_only, sigma_yaml::load_file(path)?)
+    }
+
+    /// Passive network layout. Never resolve a remote path, theme, font, action or image.
+    pub fn remote_labels(source: &str) -> Result<Self, String>
+    {
+        if source.len() > 262144
+        {
+            return Err("layout too large".into());
+        }
+        let input = sigma_yaml::parse(source).map_err(|e| e.to_string())?;
+        if !input.is_map()
+        {
+            return Err("invalid screen".into());
+        }
+        let size = input["Screen"]["Size"].as_floats();
+        if size
+            .iter()
+            .any(|v| !v.is_finite() || !(1.0..=1e6).contains(v))
+        {
+            return Err("invalid screen size".into());
+        }
+        fn element(n: &Node, ty: &str) -> Node
+        {
+            let mut out = Node::map();
+            let label = n["Type"].as_string_or(ty) == "Label";
+            out["Type"] = Node::from(if label { "Label" } else { "Container" });
+            for key in ["Position", "Size", "Anchor", "Style", "Z", "Visible"]
+            {
+                if matches!(key, "Position" | "Size")
+                    && n[key]
+                        .as_floats()
+                        .iter()
+                        .any(|v| !v.is_finite() || v.abs() > 1e7)
+                {
+                    continue;
+                }
+                if n.has(key)
+                {
+                    out[key] = n[key].clone();
+                }
+            }
+            if label
+            {
+                out["Id"] = n["Id"].clone();
+            }
+            let mut children = Node::sequence();
+            for c in n["Children"].items()
+            {
+                children.push(element(c, ""));
+            }
+            out["Children"] = children;
+            out
+        }
+        let mut doc = Node::map();
+        doc["Screen"] = input["Screen"].clone();
+        let mut styles = Node::map();
+        for (i, key) in input["Styles"].keys().iter().enumerate()
+        {
+            if i >= 128
+            {
+                return Err("too many styles".into());
+            }
+            let src = &input["Styles"].items()[i];
+            let mut style = Node::map();
+            for k in [
+                "TextColor",
+                "Align",
+                "BorderWidth",
+                "TextPadding",
+                "TextSize",
+                "TextSpacing",
+            ]
+            {
+                if src.has(k)
+                {
+                    if k == "TextColor" || k == "Align"
+                    {
+                        style[k] = src[k].clone();
+                    }
+                    else
+                    {
+                        style[k] = Node::from(src[k].as_int().clamp(0, 256));
+                    }
+                }
+            }
+            *styles.entry(key) = style;
+        }
+        doc["Styles"] = styles;
+        let mut elements = Node::sequence();
+        for (key, n) in input.keys().iter().zip(input.items())
+        {
+            match key.as_str()
+            {
+                "Screen" | "Styles" | "Theme" => (),
+                "Elements" =>
+                {
+                    for child in n.items()
+                    {
+                        elements.push(element(child, ""));
+                    }
+                }
+                _ =>
+                {
+                    elements.push(element(n, key));
+                }
+            }
+        }
+        doc["Elements"] = elements;
+        let mut screen = Self::default();
+        G.with(|g| {
+            g.borrow_mut()
+                .styles
+                .retain(|name, _| !name.starts_with("@blueprint::"))
+        });
+        screen.load_doc("@blueprint", true, doc)?;
+        Ok(screen)
+    }
+
+    fn load_doc(&mut self, path: &str, labels_only: bool, doc: Node) -> Result<(), String>
+    {
         self.labels_only = labels_only;
         self.dir = dir_of(path);
         self.root = Element

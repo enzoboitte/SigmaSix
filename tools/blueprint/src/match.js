@@ -1,6 +1,8 @@
 import { parse } from './yaml.js';
 
 export const EVENTS = {
+  roundStart: 'Début de manche',
+  roundEnd: 'Fin de manche',
   join: 'Arrivée d’un joueur',
   leave: 'Départ d’un joueur',
   countdown: 'Décompte lancé',
@@ -12,6 +14,9 @@ export const EVENTS = {
   state: 'Changement d’état',
 };
 export const METRICS = {
+  round: 'Manche',
+  rounds: 'Nombre de manches',
+  wins: 'Manches gagnées',
   kills: 'Éliminations',
   deaths: 'Morts',
   score: 'Score',
@@ -26,6 +31,9 @@ export const METRICS = {
 };
 export const OPS = ['=', '≠', '≥', '>', '≤', '<'];
 export const defaults = {
+  rounds: 1,
+  duration: 0,
+  intermission: 5,
   min: 2,
   max: 8,
   delay: 30,
@@ -53,7 +61,9 @@ export function readScreen(text, file) {
     else if (!['Screen', 'Styles', 'Theme'].includes(type)) visit({ Type: type, ...value });
   }
   if (!labels.length) throw Error('Ajoutez un Label avec un Id dans UI Editor.');
-  return { file, labels };
+  if (new TextEncoder().encode(text).length > 262144)
+    throw Error('Écran trop volumineux (256 Kio maximum).');
+  return { file, labels, source: text };
 }
 
 export function template(mode = 'battle') {
@@ -82,9 +92,9 @@ export function template(mode = 'battle') {
     'win',
     'Victoire',
     { type: 'declareWinner', target: 'actor' },
-    message('{winner} remporte la partie !'),
+    message('{winner} remporte la manche !'),
   );
-  const end = { id: 'end', type: 'end', label: 'Fin de partie' };
+  const end = { id: 'end', type: 'end', label: 'Fin de manche' };
   const start = { id: 'start', type: 'start', label: 'Début de partie' };
   if (mode === 'empty') {
     bp.name = 'Nouveau mini-jeu';

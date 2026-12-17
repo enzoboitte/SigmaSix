@@ -514,7 +514,7 @@ mod tests
         use sigma_blueprint::DisplayMessage;
 
         let mut world = Registry::new();
-        let mut server = adapter(Server::new(Endpoint::new([0, 0, 0, 0], 0), Some("../sigma_blueprint/tests/fixtures/duel.yml".into())));
+        let mut server = adapter(Server::new(Endpoint::new([0, 0, 0, 0], 0), Some("../sigma_blueprint/tests/fixtures/arena.yml".into())));
         server.start(&mut world).unwrap();
         let port = server.backend.net.as_ref().unwrap().0.local_port().unwrap();
         let mut clients = [(); 2].map(|_| {
@@ -536,11 +536,23 @@ mod tests
                 let inbox = r.get_untracked::<BlueprintInbox>(id);
                 if local_player(r).is_none() || !inbox.0.iter().any(|m| matches!(m, DisplayMessage::Announcement(_)))
                 { continue; }
+                let mut source = String::new();
+                let mut complete = false;
                 for message in &inbox.0
                 {
+                    if let DisplayMessage::Layout { file, chunk, last } = message
+                    {
+                        assert_eq!(file, "arena_screen.yml");
+                        assert!(!complete);
+                        if *last { assert!(!source.is_empty()); }
+                        source.push_str(chunk);
+                        complete = *last;
+                    }
                     if let DisplayMessage::Show { file, id, text } = message
                     {
-                        assert_eq!((file.as_str(), id.as_str()), ("match.yml", "status"));
+                        assert_eq!((file.as_str(), id.as_str()), ("arena_screen.yml", "status"));
+                        assert!(complete);
+                        assert!(sigma_ui::Screen::remote_labels(&source).unwrap().find("status").is_some());
                         labels.push(text.clone());
                     }
                 }
@@ -550,7 +562,7 @@ mod tests
             sleep(Duration::from_millis(5));
         }
         labels.sort();
-        assert_eq!(labels, ["J1 · 2", "J2 · 2"]);
+        assert_eq!(labels, ["Manche 1/3 · J1 · 0 victoires", "Manche 1/3 · J2 · 0 victoires"]);
     }
 
     #[test]

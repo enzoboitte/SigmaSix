@@ -73,3 +73,17 @@ test('le palier modifié dans le graphe est exporté et simulé', async ({ page:
     await p.locator('.sim-panel button:enabled').filter({ hasText: 'Éliminer' }).first().click();
   await expect(p.locator('.sim-panel')).toContainText('4 élim. · 20 pts');
 });
+
+test('manches et points de téléportation dans le YAML', async ({ page: p }) => {
+  await p.getByLabel('Nombre de manches').fill('3');
+  await p.getByText('Annonce', { exact: true }).click();
+  await p.getByLabel("Type de l'action 1").selectOption('teleport');
+  await p.getByLabel('Destination').selectOption('radius');
+  await p.getByText('+ Ajouter un point').click();
+  await p.getByLabel('X 2', { exact: true }).fill('-125');
+  await p.getByLabel('Rayon', { exact: true }).fill('30');
+  await p.locator('.tabs').getByText('YAML').click();
+  await expect(p.locator('textarea')).toHaveValue(
+    /rounds: 3[\s\S]*mode: radius[\s\S]*x: -125[\s\S]*radius: 30/,
+  );
+});

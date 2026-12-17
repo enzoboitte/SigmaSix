@@ -110,3 +110,4 @@ ui:
   labels:
     - id: status
       text: "{player} · {players}"
+  source: "# Écran Blueprint utilisé par le modèle duel.yml.\nScreen:\n  Size: [640, 360]\n  Scale: Expand\nStyles:\n  MatchStatus:\n    TextSize: 14\n    TextColor: \"#f6d891\"\n    Align: Center\n    BorderWidth: 0\nElements:\n  - Type: Container\n    Anchor: Top\n    Position: [0, 20]\n    Size: [300, 24]\n    Children:\n      - Type: Label\n        Id: status\n        Anchor: Center\n        Position: [0, 0]\n        Size: [300, 24]\n        Text: \"{player} · {players}\"\n        Style: MatchStatus\n"

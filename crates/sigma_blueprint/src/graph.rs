@@ -13,15 +13,18 @@ pub(crate) fn invalid(s: impl ToString) -> io::Error
 #[derive(Debug)]
 pub struct Rules
 {
-    pub min:        usize,
-    pub max:        usize,
-    pub fast_at:    usize,
-    pub delay:      u64,
-    pub fast_delay: u64,
-    pub waiting:    String,
-    pub starting:   String,
-    pub playing:    String,
-    pub finished:   String,
+    pub rounds:       u64,
+    pub intermission: u64,
+    pub duration:     u64,
+    pub min:          usize,
+    pub max:          usize,
+    pub fast_at:      usize,
+    pub delay:        u64,
+    pub fast_delay:   u64,
+    pub waiting:      String,
+    pub starting:     String,
+    pub playing:      String,
+    pub finished:     String,
 }
 
 pub(crate) struct Zone
@@ -42,6 +45,7 @@ pub struct Blueprint
     pub(crate) events: HashMap<String, Vec<usize>>,
     pub(crate) zones:  Vec<Zone>,
     pub(crate) vars:   BTreeMap<String, String>,
+    pub(crate) layout: String,
     pub(crate) screen: String,
     pub(crate) labels: BTreeMap<String, String>,
 }
@@ -100,6 +104,9 @@ const METRICS: &[&str] = &[
     "state",
     "player",
     "winner",
+    "round",
+    "rounds",
+    "wins",
 ];
 
 impl Blueprint
@@ -110,7 +117,24 @@ impl Blueprint
     }
     pub fn load(path: impl AsRef<Path>) -> io::Result<Self>
     {
-        Self::compile(sigma_yaml::load_file(path).map_err(invalid)?)
+        let path = path.as_ref();
+        let mut bp = Self::compile(sigma_yaml::load_file(path).map_err(invalid)?)?;
+        if !bp.screen.is_empty() && bp.layout.is_empty()
+        {
+            for root in [
+                path.parent().unwrap_or(Path::new(".")),
+                Path::new("assets/ui"),
+            ]
+            {
+                let file = root.join(&bp.screen);
+                if file != path && file.is_file()
+                {
+                    bp.layout = std::fs::read_to_string(file)?;
+                    break;
+                }
+            }
+        }
+        Ok(bp)
     }
     pub fn parse(source: &str) -> io::Result<Self>
     {
@@ -131,6 +155,30 @@ impl Blueprint
             return Err(invalid("expected four distinct states under rules"));
         }
         let rules = Rules {
+            rounds: if r.has("rounds")
+            {
+                int(r, "rounds", 1, 999)?
+            }
+            else
+            {
+                1
+            },
+            intermission: if r.has("intermission")
+            {
+                int(r, "intermission", 1, 9999)?
+            }
+            else
+            {
+                5
+            },
+            duration: if r.has("duration")
+            {
+                int(r, "duration", 0, 9999)?
+            }
+            else
+            {
+                0
+            },
             min: min as usize,
             max: max as usize,
             delay,
@@ -151,6 +199,7 @@ impl Blueprint
             vars: BTreeMap::new(),
             labels: BTreeMap::new(),
             screen: String::new(),
+            layout: String::new(),
         };
         if root.has("variables")
         {
@@ -170,6 +219,12 @@ impl Blueprint
         if root.has("ui")
         {
             bp.screen = text(&root["ui"], "file")?.into();
+            if bp.screen.contains(['/', '\\', ':'])
+                || !(bp.screen.ends_with(".yml") || bp.screen.ends_with(".yaml"))
+            {
+                return Err(invalid("invalid UI filename"));
+            }
+            bp.layout = root["ui"]["source"].as_string();
             for label in list(&root["ui"], "labels", 4096)?
             {
                 unique(&mut bp.labels, text(label, "id")?, &label["text"])?;
@@ -216,7 +271,7 @@ impl Blueprint
                         Ok(())
                     }
                     ev @ ("join" | "leave" | "countdown" | "kill" | "death" | "survivor"
-                    | "tick" | "state") =>
+                    | "tick" | "state" | "roundStart" | "roundEnd") =>
                     {
                         bp.events.entry(ev.into()).or_default().push(i);
                         Ok(())
@@ -297,6 +352,7 @@ impl Blueprint
             {
                 text(c, "state")?;
             }
+            "round" | "rounds" | "wins" => (),
             k if METRICS[..8].contains(&k) => (),
             k => return Err(invalid(format!("unknown metric {k}"))),
         }
@@ -358,7 +414,7 @@ impl Blueprint
             }
             "killPlayer" | "eliminatePlayer" | "revivePlayer" | "healPlayer" | "damagePlayer"
             | "addScore" | "giveItem" | "removeItem" | "showText" | "hideText"
-            | "declareWinner" =>
+            | "declareWinner" | "teleport" | "lockMovement" | "unlockMovement" =>
             {
                 if !matches!(
                     a["target"].raw(),
@@ -383,7 +439,31 @@ impl Blueprint
                             return Err(invalid("unknown UI label"));
                         }
                     }
-                    "declareWinner" => (),
+                    "declareWinner" | "lockMovement" | "unlockMovement" => (),
+                    "teleport" =>
+                    {
+                        let pts = list(a, "points", 64)?;
+                        if pts.is_empty()
+                        {
+                            return Err(invalid("teleport needs points"));
+                        }
+                        for point in pts
+                        {
+                            for key in ["x", "y"]
+                            {
+                                if number(point, key)?.abs() > 1e7
+                                {
+                                    return Err(invalid("coordinate out of range"));
+                                }
+                            }
+                        }
+                        match text(a, "mode")?
+                        {
+                            "fixed" | "random" => (),
+                            "radius" if (0.0..=1e7).contains(&number(a, "radius")?) => (),
+                            _ => return Err(invalid("invalid teleport mode or radius")),
+                        }
+                    }
                     _ =>
                     {
                         int(a, "amount", 1, 9999)?;

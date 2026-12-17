@@ -49,23 +49,31 @@ pub struct Damage
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct Stats
 {
-    pub kills:  u64,
-    pub deaths: u64,
-    pub score:  u64,
-    pub items:  BTreeMap<String, u64>,
+    pub wins:            u64,
+    pub movement_locked: bool,
+    pub kills:           u64,
+    pub deaths:          u64,
+    pub score:           u64,
+    pub items:           BTreeMap<String, u64>,
     /// Resolved label values, indexed by UI Editor Id.
-    pub hud:    BTreeMap<String, String>,
+    pub hud:             BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State
 {
-    pub phase:      String,
-    pub remaining:  u64,
-    pub round_time: u64,
-    pub days:       u64,
-    pub winner:     String,
-    pub variables:  BTreeMap<String, String>,
+    pub round:        u64,
+    pub intermission: bool,
+    pub phase:        String,
+    pub remaining:    u64,
+    pub round_time:   u64,
+    pub days:         u64,
+    pub winner:       String,
+    /// Entities named by the last `declareWinner`, for clients that show who won.
+    pub winners:      Vec<Entity>,
+    /// The phase is `rules.finished`: the match is over.
+    pub finished:     bool,
+    pub variables:    BTreeMap<String, String>,
 }
 
 #[derive(Default)]
@@ -111,12 +119,16 @@ impl Blueprint
     pub fn start(self) -> Game
     {
         let state = State {
-            phase:      self.rules.waiting.clone(),
-            remaining:  0,
-            round_time: 0,
-            days:       1,
-            winner:     String::new(),
-            variables:  self.vars.clone(),
+            round:        1,
+            intermission: false,
+            phase:        self.rules.waiting.clone(),
+            remaining:    0,
+            round_time:   0,
+            days:         1,
+            winner:       String::new(),
+            winners:      Vec::new(),
+            finished:     false,
+            variables:    self.vars.clone(),
         };
         Game {
             graph: Arc::new(self),
@@ -193,6 +205,7 @@ impl Game
         }
         let active = self.active();
         self.state.phase = phase.into();
+        self.state.finished = phase == self.graph.rules.finished;
         if self.active() != active || phase == self.graph.rules.starting
         {
             self.next_second = self.now + Duration::from_secs(1);
@@ -205,6 +218,14 @@ impl Game
     }
     fn lobby(&mut self) -> io::Result<()>
     {
+        if self.state.intermission
+        {
+            if self.state.remaining == 0
+            {
+                return self.next_round();
+            }
+            return Ok(());
+        }
         let graph = Arc::clone(&self.graph);
         let r = &graph.rules;
         if self.active() || self.state.phase == r.finished
@@ -228,6 +249,7 @@ impl Game
         {
             self.transition(&r.playing)?;
             self.emit("start", None, None)?;
+            self.emit("roundStart", None, None)?;
         }
         else if !starting
         {
@@ -236,6 +258,70 @@ impl Game
         }
         Ok(())
     }
+    fn end_round(&mut self) -> io::Result<()>
+    {
+        let graph = Arc::clone(&self.graph);
+        self.jobs.clear();
+        for id in &self.state.winners
+        {
+            if let Some(p) = self.players.get_mut(id)
+            {
+                p.stats.wins += 1;
+            }
+        }
+        let winner = self.state.winners.first().copied();
+        self.emit("roundEnd", winner, None)?;
+        if self.state.round >= graph.rules.rounds
+        {
+            if graph.rules.rounds > 1
+            {
+                let best = self
+                    .players
+                    .values()
+                    .map(|p| p.stats.wins)
+                    .max()
+                    .unwrap_or(0);
+                self.state.winners = self
+                    .players
+                    .iter()
+                    .filter(|(_, p)| best > 0 && p.stats.wins == best)
+                    .map(|(&id, _)| id)
+                    .collect();
+                self.state.winner = self
+                    .state
+                    .winners
+                    .iter()
+                    .map(|id| self.players[id].player.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            }
+            return self.transition(&graph.rules.finished);
+        }
+        self.state.intermission = true;
+        self.state.remaining = graph.rules.intermission;
+        self.transition(&graph.rules.starting)
+    }
+
+    fn next_round(&mut self) -> io::Result<()>
+    {
+        let graph = Arc::clone(&self.graph);
+        self.jobs.clear();
+        self.state.intermission = false;
+        self.state.round += 1;
+        self.state.round_time = 0;
+        self.state.winners.clear();
+        self.state.winner.clear();
+        self.last_killer = None;
+        for p in self.players.values_mut()
+        {
+            p.player.health = p.player.max_health;
+            p.stats.movement_locked = false;
+            p.zones.clear();
+        }
+        self.transition(&graph.rules.playing)?;
+        self.emit("roundStart", None, None)
+    }
+
     fn survivor(&mut self, before: usize) -> io::Result<()>
     {
         if self.active() && before > 1 && self.alive().count() == 1
@@ -304,6 +390,9 @@ impl Game
             "days" => s.days.to_string(),
             "roundTime" => s.round_time.to_string(),
             "remaining" => s.remaining.to_string(),
+            "round" => s.round.to_string(),
+            "rounds" => self.graph.rules.rounds.to_string(),
+            "wins" => p.map_or(0, |m| m.stats.wins).to_string(),
             _ => s.variables.get(k)?.clone(),
         })
     }
@@ -491,8 +580,10 @@ impl Game
             "setGameState" => self.transition(a["state"].raw())?,
             "declareWinner" =>
             {
+                self.state.winners = self.targets(a, ctx);
                 self.state.winner = self
-                    .targets(a, ctx)
+                    .state
+                    .winners
                     .iter()
                     .map(|id| self.players[id].player.name.as_str())
                     .collect::<Vec<_>>()
@@ -530,6 +621,34 @@ impl Game
                                     .saturating_add(amount as i32)
                                     .min(p.player.max_health)
                             }
+                        }
+                        "lockMovement" | "unlockMovement" =>
+                        {
+                            p.stats.movement_locked = kind == "lockMovement"
+                        }
+                        "teleport" =>
+                        {
+                            use rand::Rng;
+                            let mut rng = rand::thread_rng();
+                            let pts = a["points"].items();
+                            let point = if a["mode"].raw() == "fixed"
+                            {
+                                &pts[0]
+                            }
+                            else
+                            {
+                                pts.choose(&mut rng).unwrap()
+                            };
+                            let (mut x, mut y) = (point["x"].as_float(), point["y"].as_float());
+                            if a["mode"].raw() == "radius"
+                            {
+                                let radius = rng.gen::<f32>().sqrt() * a["radius"].as_float();
+                                let angle = rng.gen::<f32>() * std::f32::consts::TAU;
+                                x += radius * angle.cos();
+                                y += radius * angle.sin();
+                            }
+                            p.player.position = Some((x, y));
+                            p.zones.clear();
                         }
                         "addScore" => p.stats.score += amount,
                         "giveItem" | "removeItem" =>
@@ -589,9 +708,10 @@ impl Game
             {
                 "end" =>
                 {
-                    self.transition(&graph.rules.finished)?;
-                    self.jobs
-                        .retain(|j| graph.nodes[j.node]["event"].raw() == "state");
+                    if !self.state.intermission && !self.state.finished
+                    {
+                        self.end_round()?;
+                    }
                     continue;
                 }
                 "condition" => branch = Some(self.condition(&n["condition"], job.ctx)),
@@ -642,6 +762,17 @@ impl Game
             .filter(|id| ids.binary_search(id).is_err())
             .copied()
             .collect();
+        // Import positions before any event can teleport another participant this frame.
+        for id in &ids
+        {
+            if let Some(p) = self.players.get_mut(id)
+            {
+                if !p.stats.movement_locked
+                {
+                    p.player.position = reg.get_untracked::<Player>(*id).position;
+                }
+            }
+        }
         for id in gone
         {
             let before = self.alive().count();
@@ -678,6 +809,7 @@ impl Game
                 {
                     input.health = p.player.health;
                 }
+                input.position = p.player.position;
                 p.player = input;
                 if lethal
                 {
@@ -798,6 +930,15 @@ impl Game
                 {
                     self.state.round_time += 1;
                     self.emit("tick", None, None)?;
+                    let limit = self.graph.rules.duration;
+                    if limit > 0 && self.state.round_time >= limit
+                    {
+                        self.run()?;
+                        if self.active()
+                        {
+                            self.end_round()?;
+                        }
+                    }
                 }
                 else if self.state.phase == self.graph.rules.starting
                 {

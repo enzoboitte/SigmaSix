@@ -162,3 +162,37 @@ test('les paliers sont individuels, y compris si plusieurs kills arrivent avant 
   c.every = 0;
   assert.ok(validateBlueprint(bp).some((error) => error.includes('intervalle')));
 });
+
+test('arène exportée, écran intégré, placement et victoires sur trois manches', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(
+    new URL('../../../crates/sigma_blueprint/tests/fixtures/arena.yml', import.meta.url),
+    'utf8',
+  );
+  const bp = normalizeBlueprint(parse(src));
+  assert.deepEqual(validateBlueprint(bp), []);
+  assert.equal(parse(dump(bp)).ui.source, bp.ui.source);
+  const m = setup(bp);
+  const [a, b] = m.players;
+  for (let i = 1; i <= 3; i++) {
+    assert.equal(m.round, i);
+    assert.ok(a.locked);
+    assert.ok(
+      [
+        [100, 150],
+        [500, 300],
+      ].some(([x, y]) => Math.hypot(a.x - x, a.y - y) <= 40),
+    );
+    assert.equal(b.hp, 100);
+    m.tick(2);
+    assert.ok(!a.locked);
+    m.damage(i === 3 ? a : b, 100, i === 3 ? b : a);
+    m.run();
+    if (i < 3) {
+      assert.ok(m.intermission);
+      m.tick(2);
+    }
+  }
+  assert.equal(m.winner, 'J1');
+  assert.equal(a.wins, 2);
+});

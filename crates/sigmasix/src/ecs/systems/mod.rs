@@ -8,6 +8,7 @@ pub mod enemie;
 pub mod fog_of_war;
 pub mod follow;
 pub mod interpolation;
+pub mod match_result;
 pub mod minimap;
 pub mod physics;
 pub mod player;
