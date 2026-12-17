@@ -20,6 +20,7 @@ use nbnetv2::{
 use sigma_ecs::{Entity, Registry};
 
 use crate::components::{LocalPlayer, NetOwner};
+use crate::ecs::systems::match_state::MatchRules;
 use crate::scene::camera::SceneCamera;
 use capture::InputCapture;
 use codec::Net;
@@ -272,7 +273,7 @@ impl NetBackend for Server
     fn renders(&self) -> bool
     { false }
 
-    fn start(&mut self, cfg: &NetConfig, _reg: &mut Registry) -> io::Result<()>
+    fn start(&mut self, cfg: &NetConfig, reg: &mut Registry) -> io::Result<()>
     {
         let spawn  = cfg.spawn.clone();
         let mut server = ServerEcsAdapter::bind(
@@ -296,6 +297,19 @@ impl NetBackend for Server
             sigma_blueprint::sigmasix!(&mut server, path).map_err(|e| {
                 io::Error::new(e.kind(), format!("blueprint `{path}`: {e}"))
             })?;
+            // Phase names the waiting room and result screens depend on.
+            let doc   = sigma_yaml::load_file(path).map_err(io::Error::other)?;
+            let rules = doc.get("rules");
+            let e     = reg.create();
+            reg.add(
+                e,
+                MatchRules
+                {
+                    waiting:  rules.get("waiting").as_string(),
+                    starting: rules.get("starting").as_string(),
+                    min:      rules.get("min").as_int_or(1).max(0) as u32,
+                },
+            );
             println!("[net] blueprint rules loaded from {path}");
         }
         let mut replication = EcsRegistryReplicationServer::new();
@@ -563,6 +577,38 @@ mod tests
         }
         labels.sort();
         assert_eq!(labels, ["Manche 1/3 · J1 · 0 victoires", "Manche 1/3 · J2 · 0 victoires"]);
+    }
+
+    #[test]
+    fn a_player_who_quits_leaves_at_once()
+    {
+        let mut server_reg = Registry::new();
+        let mut server     = adapter(Server::new(Endpoint::new([0, 0, 0, 0], 0), None));
+        server.start(&mut server_reg).unwrap();
+        let port = server.backend.net.as_ref().unwrap().0.local_port().unwrap();
+        let mut client_reg = Registry::new();
+        let mut client     = adapter(Client::new(Endpoint::new([127, 0, 0, 1], port)));
+        client.start(&mut client_reg).unwrap();
+        for _ in 0..400
+        {
+            server.begin_frame(&mut server_reg);
+            server.end_frame(&mut server_reg);
+            client.begin_frame(&mut client_reg);
+            if !server_reg.entities_with::<Player>().is_empty()
+            { break; }
+            sleep(Duration::from_millis(5));
+        }
+        assert_eq!(server_reg.entities_with::<Player>().len(), 1);
+
+        // Leaving the game (menu, window closed) drops the client.
+        drop(client);
+        let quit = std::time::Instant::now();
+        while !server_reg.entities_with::<Player>().is_empty()
+        {
+            assert!(quit.elapsed() < Duration::from_millis(500), "not removed at once");
+            server.begin_frame(&mut server_reg);
+            sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]

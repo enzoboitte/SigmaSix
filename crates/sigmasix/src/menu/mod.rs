@@ -9,7 +9,7 @@ use sigma_ecs::Registry;
 use sigma_ui::Screen;
 use sigma_yaml::Node;
 
-use crate::components::MatchResult;
+use crate::components::{stage, MatchInfo, MatchPlayer};
 use crate::core::keybinds::{self, ACTIONS};
 use crate::net::local_player;
 use crate::End;
@@ -413,63 +413,169 @@ impl Drop for PauseMenu
     { keybinds::set_blocked(false); }
 }
 
-/// End-of-match screen: victory or defeat image, winner, Replay / Main menu.
-pub struct ResultScreen
+/// What a Blueprint match shows the local player.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View
 {
-    screen: Screen,
-    /// `Some(won)` while shown.
-    shown:  Option<bool>,
+    /// No Blueprint match, or playing in it.
+    Game,
+    /// Waiting room: no scene, the players and the countdown.
+    Lobby,
+    /// The match is over: victory or defeat, Replay / Main menu.
+    Result,
+    /// Spectator ("ghost") on the map, waiting for the next match.
+    Spectator,
 }
 
-impl ResultScreen
+/// Picks the view from the replicated match. `replayed`: "Replay" was clicked on the
+/// result screen, which then gives way to the spectator view.
+fn view_of(info: Option<&MatchInfo>, me: Option<MatchPlayer>, replayed: bool) -> View
+{
+    let Some(info) = info
+    else
+    { return View::Game; };
+    match info.stage
+    {
+        stage::LOBBY => View::Lobby,
+        stage::FINISHED if !replayed && !me.is_some_and(|m| m.spectator) => View::Result,
+        _ if me.is_some_and(|m| m.ghost) => View::Spectator,
+        _ => View::Game,
+    }
+}
+
+/// Waiting room, result and spectator screens of a Blueprint match.
+pub struct MatchScreens
+{
+    lobby:     Screen,
+    result:    Screen,
+    spectator: Screen,
+    pub view:  View,
+    replayed:  bool,
+}
+
+impl MatchScreens
 {
     pub fn new() -> Self
     {
         Self
         {
-            screen: Screen::new("assets/ui/result.yml"),
-            shown:  None,
+            lobby:     Screen::new("assets/ui/lobby.yml"),
+            result:    Screen::new("assets/ui/result.yml"),
+            spectator: Screen::new("assets/ui/spectator.yml"),
+            view:      View::Game,
+            replayed:  false,
         }
     }
 
-    /// Once per frame, before the game reads its inputs; true while the match is over.
-    pub fn input(&mut self, r: &Registry) -> bool
+    /// Once per frame, before the game reads its inputs.
+    pub fn input(&mut self, r: &Registry) -> View
     {
-        let result = local_player(r)
-            .and_then(|e| r.try_get_untracked::<MatchResult>(e).map(|m| m.clone()))
-            .filter(|m| m.finished);
-        let Some(result) = result
-        else
+        let info = r
+            .entities_with::<MatchInfo>()
+            .first()
+            .and_then(|&e| r.try_get_untracked::<MatchInfo>(e).map(|i| i.clone()));
+        let me = local_player(r).and_then(|e| r.try_get_untracked::<MatchPlayer>(e).map(|m| *m));
+        // A new match (back to the waiting room) forgets the last "Replay".
+        if info.as_ref().is_some_and(|i| i.stage == stage::LOBBY)
+        { self.replayed = false; }
+        self.view = view_of(info.as_ref(), me, self.replayed);
+        let info = info.unwrap_or_default();
+        match self.view
         {
-            self.shown = None;
-            return false;
-        };
-        if self.shown != Some(result.won)
-        {
-            let title = if result.won
-            { "logo/victoire.png" }
-            else
-            { "logo/defaite.png" };
-            self.screen.set_image("title", title);
-            let winner = if result.winner.is_empty()
-            { "PARTIE TERMINEE".to_string() }
-            else
-            { format!("GAGNANT : {}", result.winner) };
-            self.screen.set_text("winner", &winner);
-            self.shown = Some(result.won);
+            View::Lobby =>
+            {
+                let n = info.players.len();
+                let status = if info.countdown > 0
+                { format!("DEBUT DANS {} S", info.countdown) }
+                else
+                { format!("EN ATTENTE DE JOUEURS ({n}/{})", info.min_players) };
+                self.lobby.set_text("status", &status);
+                self.lobby
+                    .set_text("count", &format!("{n} JOUEUR{}", if n > 1 { "S" } else { "" }));
+                for i in 0..16
+                {
+                    let name = info.players.get(i).map_or("", String::as_str);
+                    self.lobby.set_text(&format!("player{i}"), name);
+                }
+            }
+            View::Result =>
+            {
+                let won = me.is_some_and(|m| m.won);
+                self.result.set_image(
+                    "title",
+                    if won
+                    { "logo/victoire.png" }
+                    else
+                    { "logo/defaite.png" },
+                );
+                let winner = if info.winner.is_empty()
+                { "PARTIE TERMINEE".to_string() }
+                else
+                { format!("GAGNANT : {}", info.winner) };
+                self.result.set_text("winner", &winner);
+            }
+            View::Spectator =>
+            {
+                let message = if info.stage == stage::FINISHED
+                { "PARTIE TERMINEE - EN ATTENTE DE LA PROCHAINE PARTIE" }
+                else
+                { "PARTIE EN COURS - EN ATTENTE DE LA PROCHAINE PARTIE" };
+                self.spectator.set_text("message", message);
+            }
+            View::Game =>
+            {}
         }
-        // The game is over for this player: its keys no longer move or shoot.
-        keybinds::set_blocked(true);
-        true
+        // No scene to play in the waiting room, nothing left to play on the result screen.
+        if matches!(self.view, View::Lobby | View::Result)
+        { keybinds::set_blocked(true); }
+        self.view
     }
 
-    /// Draws over the game (inside BeginDrawing); the player's choice, if any.
+    /// Draws over the game (inside BeginDrawing); where the player leaves to, if anywhere.
     pub fn draw(&mut self) -> Option<End>
     {
-        self.shown?;
-        self.screen.draw();
-        if self.screen.triggered("Replay")
-        { return Some(End::Replay); }
-        self.screen.triggered("Menu").then_some(End::Menu)
+        match self.view
+        {
+            View::Lobby =>
+            {
+                self.lobby.draw();
+                self.lobby.triggered("Quit").then_some(End::Menu)
+            }
+            View::Result =>
+            {
+                self.result.draw();
+                if self.result.triggered("Replay")
+                { self.replayed = true; }
+                self.result.triggered("Menu").then_some(End::Menu)
+            }
+            View::Spectator =>
+            {
+                self.spectator.draw();
+                None
+            }
+            View::Game => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+
+    #[test]
+    fn views_follow_the_match()
+    {
+        let at = |stage| MatchInfo { stage, ..Default::default() };
+        let player = Some(MatchPlayer { ghost: false, won: true, spectator: false });
+        let ghost = Some(MatchPlayer { ghost: true, won: false, spectator: false });
+        let watcher = Some(MatchPlayer { ghost: true, won: false, spectator: true });
+        assert_eq!(view_of(None, player, false), View::Game, "no Blueprint rules");
+        assert_eq!(view_of(Some(&at(stage::LOBBY)), ghost, true), View::Lobby);
+        assert_eq!(view_of(Some(&at(stage::PLAYING)), player, false), View::Game);
+        assert_eq!(view_of(Some(&at(stage::PLAYING)), ghost, false), View::Spectator);
+        assert_eq!(view_of(Some(&at(stage::FINISHED)), ghost, false), View::Result);
+        assert_eq!(view_of(Some(&at(stage::FINISHED)), ghost, true), View::Spectator, "after Replay");
+        assert_eq!(view_of(Some(&at(stage::FINISHED)), watcher, false), View::Spectator, "did not play");
     }
 }

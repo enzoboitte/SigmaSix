@@ -49,9 +49,13 @@ impl Blueprint
         {
             return Err(invalid(format!("Missing, invalid or oversized UI {}. Reimport it in Blueprint or place it next to the rules file.",self.screen)));
         }
-        let max = self.rules.max;
+        // SigmaSix reserves 16 peer slots. rules.max caps participants only.
+        if self.rules.min > 16
+        {
+            return Err(invalid("minimum exceeds server capacity (16)"));
+        }
         server.install_system(
-            max,
+            16,
             Driver {
                 game: self.start(),
                 bindings,
@@ -139,6 +143,18 @@ impl Display
             }
             self.labels.clone_from(&stats.hud);
         }
+        self.flush(peer, network)
+    }
+    fn clear(&mut self, peer: u32, network: &mut Server, file: &str) -> io::Result<()>
+    {
+        for id in std::mem::take(&mut self.labels).keys()
+        {
+            self.push(2, file, id, "")?;
+        }
+        self.flush(peer, network)
+    }
+    fn flush(&mut self, peer: u32, network: &mut Server) -> io::Result<()>
+    {
         while let Some(w) = self.pending.front()
         {
             if !network.send_reliable(peer, w)?
@@ -182,8 +198,14 @@ impl<B: Bindings> ServerSystem for Driver<B>
         }
         if self.game.active()
         {
-            self.bindings.combat(reg, &ids);
+            let participants: Vec<_> = ids
+                .iter()
+                .copied()
+                .filter(|id| self.game.players.contains_key(id))
+                .collect();
+            self.bindings.combat(reg, &participants);
         }
+        let finished = self.game.state.finished;
         self.game.update(reg, delta)?;
         let state = *self.state_entity.get_or_insert_with(|| reg.create());
         if reg.try_get_untracked::<State>(state).as_deref() != Some(self.game.state())
@@ -194,7 +216,21 @@ impl<B: Bindings> ServerSystem for Driver<B>
         for (&peer, &id) in peers
         {
             let hp = reg.get_untracked::<Player>(id).health;
-            if !self.game.active() || hp == 0
+            if !self.game.players.contains_key(&id)
+            {
+                if finished && !self.game.state.finished
+                {
+                    self.bindings.export(reg, id, hp);
+                }
+                // If a former participant rotates out, clear their last HUD without
+                // forwarding announcements or sending new labels to spectators.
+                if let Some(display) = self.displays.get_mut(&peer)
+                {
+                    display.clear(peer, network, &self.game.graph.screen)?;
+                }
+                continue;
+            }
+            if !self.game.state.finished && (!self.game.active() || hp == 0)
             {
                 blocked.insert(id);
             }
@@ -214,6 +250,20 @@ impl<B: Bindings> ServerSystem for Driver<B>
 #[doc(hidden)]
 pub fn hit(reg: &mut Registry, id: Entity, owner: Entity, amount: i32)
 {
+    // Filter before combining simultaneous hits, so a friendly shot cannot mask enemy damage.
+    if id != owner
+    {
+        if let (Some(a), Some(b)) = (
+            reg.try_get_untracked::<Stats>(owner),
+            reg.try_get_untracked::<Stats>(id),
+        )
+        {
+            if a.team.is_some() && a.team == b.team
+            {
+                return;
+            }
+        }
+    }
     let hp = reg.get_untracked::<Player>(id).health;
     if amount <= 0 || hp <= 0
     {
@@ -330,4 +380,68 @@ macro_rules! sigmasix {
         }
         $crate::Blueprint::load($path).and_then(|bp| bp.attach_with($server, SigmaSix))
     }};
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct Combat(RefCell<Vec<Entity>>);
+    impl Bindings for Combat
+    {
+        fn combat(&self, _: &mut Registry, ids: &[Entity])
+        {
+            self.0.replace(ids.to_vec());
+        }
+    }
+
+    #[test]
+    fn only_participants_fight_and_ghost_inputs_stay_free() -> io::Result<()>
+    {
+        let rules = r#"version: 1
+name: Test
+rules: {min: 2, max: 2, fastAt: 2, delay: 0, fastDelay: 0, waiting: lobby, starting: countdown, playing: playing, finished: results}
+nodes:
+  - {id: start, type: start}
+  - {id: survivor, type: event, event: survivor}
+  - {id: end, type: end}
+edges:
+  - {from: survivor, to: end}
+"#;
+        let mut driver = Driver {
+            game:         Blueprint::parse(rules)?.start(),
+            bindings:     Combat::default(),
+            clock:        None,
+            state_entity: None,
+            displays:     HashMap::new(),
+        };
+        let mut network = Server::new(0, "test", 16)?;
+        let mut r = Registry::new();
+        let (a, b, late) = (r.create(), r.create(), r.create());
+        let mut peers = HashMap::from([(1, a)]);
+        let mut blocked = HashSet::new();
+        driver.update(&mut r, &peers, &mut network, &mut blocked)?;
+        assert_eq!(blocked, HashSet::from([a]));
+        peers.insert(2, b);
+        blocked.clear();
+        driver.update(&mut r, &peers, &mut network, &mut blocked)?;
+        peers.insert(3, late);
+        driver.update(&mut r, &peers, &mut network, &mut blocked)?;
+        assert_eq!(*driver.bindings.0.borrow(), [a, b]);
+        assert!(!driver.displays.contains_key(&3));
+        assert!(blocked.is_empty());
+        hit(&mut r, b, a, 100);
+        driver.update(&mut r, &peers, &mut network, &mut blocked)?;
+        assert!(driver.game.state().finished);
+        assert!(blocked.is_empty());
+        assert_eq!(
+            r.get_untracked::<State>(driver.state_entity.unwrap())
+                .spectators,
+            [late]
+        );
+        Ok(())
+    }
 }

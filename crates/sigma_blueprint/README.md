@@ -20,7 +20,15 @@ sigma_blueprint::sigmasix!(&mut server, "crates/sigma_blueprint/tests/fixtures/b
 
 Le chemin est relatif au répertoire de lancement, ici la racine du dépôt. Remplacer le fichier par un export de Blueprint. Les exemples [Battle royale](tests/fixtures/battle.yml), [Capture de zone](tests/fixtures/capture.yml) et [Duel avec textes](tests/fixtures/duel.yml) peuvent aussi être ouverts dans l’éditeur.
 
-Le chemin serveur existant `replication.poll(server, reg)` appelle le système après la création et la suppression des entités réseau. Aucun appel de mise à jour supplémentaire. Le nombre maximal de pairs reprend `rules.max`. Le relais d’entrées du serveur neutralise les commandes des joueurs éliminés et celles reçues hors partie. Une instance gère une partie, jusqu’à son état final.
+Le chemin serveur existant `replication.poll(server, reg)` appelle le système après la création et la suppression des entités réseau. Aucun appel de mise à jour supplémentaire. Le serveur accepte 16 connexions au total. `rules.max` limite les participants. Les autres connectés restent spectateurs.
+
+## Spectateurs et relance
+
+- `State.names: BTreeMap<Entity, String>` contient le nom Blueprint de chaque connecté. Un nom déjà fourni dans `Player.name` est conservé. Les noms générés restent stables à la relance.
+- `State.spectators: Vec<Entity>` contient les connectés hors partie, dans l’ordre de priorité pour les places libres. En fin de partie, utiliser aussi `State.finished` pour passer tous les joueurs en mode fantôme. Les vainqueurs restent disponibles dans `State.winners` et `State.winner` jusqu’à la relance.
+- Le serveur traite toutes les arrivées du même poll avant de lancer la partie, même si `fastDelay` vaut zéro. Une arrivée pendant le jeu, entre deux manches ou pendant les résultats reste spectatrice jusqu’à la partie suivante. Les spectateurs ne déclenchent ni `join` ni `leave`. Ils sont exclus des statistiques, du HUD, des cibles, des conditions et de `Bindings::combat`.
+- Pendant le salon et entre les manches, les commandes des participants sont bloquées. Pendant la partie, les joueurs éliminés sont bloqués. Les spectateurs gardent leurs entrées et personne n’est bloqué pendant les résultats.
+- `Rules.restart: u64` correspond à `rules.restart` en secondes, de 1 à 9 999, avec 10 par défaut. Pendant les résultats, `State.remaining` indique le temps avant la relance. À zéro, le serveur publie `rules.waiting` pendant au moins un poll, remet les compteurs, équipes, variables et PV à leur état initial, puis reprend le décompte normal. Les spectateurs ont priorité sur les anciens participants. Si le nombre de connectés dépasse `rules.max`, les autres restent en file pour la prochaine place.
 
 La macro accède aux types privés du binaire à l’endroit de l’appel. Elle synchronise la vie de `Player` et la position de `Transform2D`. Pour les tirs entre joueurs, elle compare les rectangles de `Collider` des projectiles et des joueurs à chaque poll. Cette approximation ignore la rotation et peut manquer un projectile qui traverse entièrement un joueur entre deux polls. Si le jeu traite déjà ces impacts, utiliser `attach_with` et des `Bindings` adaptés pour éviter de les compter deux fois.
 
@@ -30,7 +38,7 @@ La macro accède aux types privés du binaire à l’endroit de l’appel. Elle 
 sigma_blueprint::Blueprint::load("mini-jeu.yml")?.attach(&mut server)?;
 ```
 
-L’adaptateur réserve les composants `sigma_blueprint::Player` aux entités des pairs connectés et les initialise automatiquement. Il publie un composant global `State` (phase, décompte, temps, jours, variables, vainqueur) et un `Stats` par joueur (éliminations, morts, score, objets et textes résolus). Les objets sont des quantités par nom propres à la partie. Ils ne modifient pas les emplacements d’armes privés du jeu.
+L’adaptateur réserve les composants `sigma_blueprint::Player` aux entités des pairs connectés et les initialise automatiquement. Il publie un composant global `State` (phase, décompte, temps, jours, variables, vainqueur) et un `Stats` par participant (éliminations, morts, score, objets et textes résolus). Les objets sont des quantités par nom propres à la partie. Ils ne modifient pas les emplacements d’armes privés du jeu.
 
 Pour un autre moteur physique, écrire la position dans `Player.position` et déposer un `Damage { attacker: Some(tireur), amount: 25 }` sur la victime. Le système consomme ce composant au poll suivant. Une baisse directe des PV à zéro déclenche la mort sans créditer de tueur si la source est inconnue.
 
@@ -51,9 +59,15 @@ Les champs `rules.rounds`, `rules.duration` et `rules.intermission` valent respe
 
 Voir [l’exemple à trois manches](tests/fixtures/arena.yml) et [le guide de l’éditeur](../../tools/blueprint/README.md).
 
+## Équipes
+
+Chaque entrée de `rules.teams` comporte un nom unique `name` et une liste `spawns` de 1 à 64 points `x` et `y`. Omettre la liste pour jouer en individuel. Le serveur affecte automatiquement chaque arrivant à l’équipe la moins nombreuse et bloque les dégâts entre alliés. Le composant `Stats.team` identifie son équipe. La table `State.teams` conserve le score et les manches gagnées indépendamment des départs.
+
+L’événement `teamSurvivor` se déclenche quand le nombre d’équipes vivantes passe de plusieurs à une. Son joueur actif est un survivant de cette équipe. `addScore` crédite aussi son équipe et `declareWinner` étend la victoire à tous ses membres. La cible `leader` de cette dernière action compare les scores collectifs. Voir [le modèle 2 contre 2](../../tools/blueprint/src/examples/teams.yml).
+
 ## Affichage dans SigmaSix
 
-L’import depuis UI Editor intègre le YAML de l’écran dans `ui.source` (256 Kio maximum). À chaque connexion, le serveur envoie cet écran avant les textes. Le client conserve la mise en page en mémoire pour la session. Il applique les positions, ancrages et styles de texte sans charger d’images, de polices ou d’actions distantes. Pour un ancien Blueprint, réimporter l’écran puis exporter de nouveau, ou placer son fichier à côté des règles ou dans `assets/ui/` sur le serveur. Les actions `showText` et `hideText` visent l’Id d’un `Label`, même imbriqué. L’écran est chargé en mode texte seul avec les positions, les ancrages et les styles nommés du YAML. Le thème global et les contrôles du fichier ne sont pas activés. Pour `hud.yml`, un `showText` remplace le texte d’un label du HUD existant après sa mise à jour par le jeu. Un `hideText` ne masque pas le label : il retire le texte Blueprint et rend le label au jeu, avec son texte et sa visibilité d’origine.
+L’import depuis UI Editor intègre le YAML de l’écran dans `ui.source` (256 Kio maximum). Le serveur envoie cet écran au participant avant ses premiers textes. Le client conserve la mise en page en mémoire pour la session. Il applique les positions, ancrages et styles de texte sans charger d’images, de polices ou d’actions distantes. Pour un ancien Blueprint, réimporter l’écran puis exporter de nouveau, ou placer son fichier à côté des règles ou dans `assets/ui/` sur le serveur. Les actions `showText` et `hideText` visent l’Id d’un `Label`, même imbriqué. L’écran est chargé en mode texte seul avec les positions, les ancrages et les styles nommés du YAML. Le thème global et les contrôles du fichier ne sont pas activés. Pour `hud.yml`, un `showText` remplace le texte d’un label du HUD existant après sa mise à jour par le jeu. Un `hideText` ne masque pas le label : il retire le texte Blueprint et rend le label au jeu, avec son texte et sa visibilité d’origine.
 
 Les annonces `broadcastMessage` utilisent `assets/ui/announcements.yml` et ses trois emplacements `notice1`, `notice2` et `notice3`. Chaque annonce reste cinq secondes, la plus récente en premier.
 
@@ -61,4 +75,4 @@ Pour essayer, démarrer `game host 7777 crates/sigma_blueprint/tests/fixtures/du
 
 ## Tests
 
-Depuis la racine, lancer `cargo test -p sigma_blueprint`. Le test UDP utilise deux clients locaux et un port éphémère. Le reste de la suite utilise une horloge contrôlée.
+Depuis la racine, lancer `cargo test -p sigma_blueprint`. Le test UDP utilise trois clients locaux et un port éphémère. Le reste de la suite utilise une horloge contrôlée.

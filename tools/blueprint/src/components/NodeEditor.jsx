@@ -436,7 +436,14 @@ export default function NodeEditor({ bp, node, onChange, disabled = false }) {
             <option value="">Choisir…</option>
             {options.map((o) => (
               <option value={o} key={o}>
-                {param === 'target' ? TARGET_LABELS[o] : o}
+                {param === 'target' &&
+                action.type === 'declareWinner' &&
+                bp.rules.teams?.length &&
+                o === 'leader'
+                  ? 'Équipe en tête aux points'
+                  : param === 'target'
+                    ? TARGET_LABELS[o]
+                    : o}
               </option>
             ))}
           </select>

@@ -196,3 +196,79 @@ test('arène exportée, écran intégré, placement et victoires sur trois manch
   assert.equal(m.winner, 'J1');
   assert.equal(a.wins, 2);
 });
+
+test('équipes équilibrées, tir allié, score collectif et dernière équipe debout', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const path of [
+    '../src/examples/teams.yml',
+    '../../../crates/sigma_blueprint/tests/fixtures/arena.yml',
+  ]) {
+    const bp = parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+    assert.deepEqual(validateBlueprint(bp), []);
+    for (const n of bp.nodes.filter((n) => n.type === 'action')) {
+      assert.equal(n.actions.length, 1);
+      assert.ok(bp.edges.some((e) => e.to === n.id));
+    }
+    if (!bp.rules.teams) continue;
+    const m = setup(bp, 4);
+    const [a, b, c, d] = m.players;
+    assert.deepEqual(
+      m.players.map((p) => p.team.name),
+      ['Rouge', 'Bleu', 'Rouge', 'Bleu'],
+    );
+    assert.deepEqual([a.x, c.y, d.x], [100, 230, 500]);
+    m.damage(c, 100, a);
+    assert.equal(c.hp, 100);
+    m.damage(b, 100, a);
+    m.run();
+    assert.equal(m.values(c).teamScore, 1);
+    assert.equal(m.values(c).teamsAlive, 2);
+    m.damage(d, 100, c);
+    m.run();
+    assert.equal(m.winner, 'Rouge');
+    assert.deepEqual(m.winners, [a, c]);
+    assert.equal(m.values(a).teamWins, 1);
+    assert.equal(m.values(a).teamScore, 2);
+    bp.rules.teams[0].spawns = [];
+    assert.ok(validateBlueprint(bp).length);
+  }
+});
+
+test('arrivées groupées, spectateurs et relance avec rotation à capacité pleine', () => {
+  const bp = template();
+  Object.assign(bp.rules, { max: 3, fastAt: 2, fastDelay: 0, restart: 2 });
+  const m = new Match(bp);
+  const [a, b, c] = m.joinBatch(3);
+  assert.equal(m.players.length, 3);
+  const late = m.join();
+  assert.equal(m.values(a).players, 3);
+  assert.deepEqual(m.spectators, [late]);
+  m.damage(a, 100, late);
+  assert.equal(a.hp, 100);
+  m.damage(b, 100, a);
+  m.run();
+  m.damage(c, 100, a);
+  m.run();
+  assert.equal(m.winner, 'J1');
+  m.tick(1);
+  assert.equal(m.remaining, 1);
+  m.tick(1);
+  assert.equal(m.state, bp.rules.waiting);
+  assert.equal(m.winner, '');
+  assert.deepEqual(
+    m.players.map((p) => p.name),
+    ['J4', 'J1', 'J2'],
+  );
+  assert.deepEqual(
+    m.spectators.map((p) => p.name),
+    ['J3'],
+  );
+  assert.ok(m.players.every((p) => p.hp === 100 && !p.kills && !p.wins));
+  m.tick(1);
+  assert.ok(m.active);
+  m.joinBatch(20);
+  assert.equal(m.spectators.length, 13);
+  assert.equal(m.join(), undefined);
+  bp.rules.restart = 0;
+  assert.ok(validateBlueprint(bp).some((e) => e.includes('relance')));
+});

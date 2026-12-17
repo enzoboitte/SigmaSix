@@ -139,6 +139,20 @@ net_struct!(Vector2 { x, y });
 net_struct!(Vector3 { x, y, z });
 net_struct!(Vector4 { x, y, z, w });
 
+impl<T: Net> Net for Vec<T>
+{
+    fn write(&self, w: &mut ComponentWriter) -> bool
+    {
+        u16::try_from(self.len()).is_ok_and(|n| w.write_u16(n)) && self.iter().all(|v| v.write(w))
+    }
+
+    fn read(r: &mut ComponentReader<'_>) -> Option<Self>
+    {
+        let n = r.read_u16()?;
+        (0..n).map(|_| T::read(r)).collect()
+    }
+}
+
 impl<V: Net> Net for BTreeMap<String, V>
 {
     fn write(&self, w: &mut ComponentWriter) -> bool
@@ -168,8 +182,9 @@ mod tests
         b: i32,
         c: String,
         e: BTreeMap<String, u8>,
+        v: Vec<String>,
     }
-    net_struct!(Sample { a, b, c, e });
+    net_struct!(Sample { a, b, c, e, v });
 
     #[test]
     fn struct_round_trip()
@@ -180,6 +195,7 @@ mod tests
             b: -3,
             c: "hi".into(),
             e: BTreeMap::from([("k".to_string(), 7)]),
+            v: vec!["J1".into(), "J2".into()],
         };
         let mut w = ComponentWriter::new();
         assert!(v.write(&mut w));

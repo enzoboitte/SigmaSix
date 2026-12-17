@@ -88,7 +88,7 @@ export const CONDITION_METRICS = Object.freeze([
   'days',
   'playersAlive',
   'score',
-  'round', 'rounds', 'wins', 'roundTime', 'players', 'remaining', 'variable', 'state',
+  'teamScore', 'teamWins', 'teamsAlive', 'round', 'rounds', 'wins', 'roundTime', 'players', 'remaining', 'variable', 'state',
 ]);
 
 /** Actions connues pour un nœud de type `action`. */
@@ -175,7 +175,7 @@ export const LIMITS = Object.freeze({
  */
 export function conditionBounds(metric) {
   if (metric === 'variable') return { min: -999999, max: 999999 };
-  return ['round', 'rounds', 'wins', 'score', 'roundTime', 'remaining', 'days'].includes(metric) ? LIMITS.conditionValue : LIMITS.kills;
+  return ['teamScore', 'teamWins', 'teamsAlive', 'round', 'rounds', 'wins', 'score', 'roundTime', 'remaining', 'days'].includes(metric) ? LIMITS.conditionValue : LIMITS.kills;
 }
 
 /**
@@ -704,11 +704,27 @@ export default {
 function validateMatch(bp, err) {
   const r = bp.rules ?? defaults;
   const integer = (v, min, max = 9999) => Number.isInteger(v) && v >= min && v <= max;
-  if (!integer(r.min, 1, 64) || !integer(r.max, r.min, 64) || !integer(r.fastAt, r.min, r.max))
-    err('Respectez 1 ≤ minimum ≤ seuil rapide ≤ maximum ≤ 64.');
+  if (!integer(r.restart ?? defaults.restart, 1, 9999))
+    err('La relance doit durer entre 1 et 9 999 secondes.');
+  if (!integer(r.min, 1, 16) || !integer(r.max, r.min, 16) || !integer(r.fastAt, r.min, r.max))
+    err('Respectez 1 ≤ minimum ≤ seuil rapide ≤ maximum ≤ 16.');
   if (!integer(r.delay, 0) || !integer(r.fastDelay, 0, r.delay))
     err('Le délai rapide doit être compris entre 0 et le délai normal (9 999 s maximum).');
   if (!integer(r.rounds??1,1,999)||!integer(r.intermission??5,1)||!integer(r.duration??0,0)) err('Manches entre 1 et 999, pause de 1 à 9999 s et durée de 0 à 9999 s.');
+  if (r.teams !== undefined) {
+    const names = new Set();
+    if (!Array.isArray(r.teams) || r.teams.length === 1 || r.teams.length > r.max)
+      err('Choisissez entre deux équipes et le nombre maximal de joueurs.');
+    else for (const team of r.teams) {
+      const name = typeof team?.name === 'string' ? team.name.trim() : '';
+      if (!name || names.has(name) || new TextEncoder().encode(name).length > 64)
+        err('Chaque équipe doit avoir un nom unique de 64 octets maximum.');
+      names.add(name);
+      if (!Array.isArray(team?.spawns) || !team.spawns.length || team.spawns.length > 64 ||
+        team.spawns.some(p => ![p?.x, p?.y].every(v => Number.isFinite(v) && Math.abs(v) <= 1e7)))
+        err('Indiquez de 1 à 64 points de départ valides pour ' + name + '.');
+    }
+  }
   const states = [r.waiting, r.starting, r.playing, r.finished];
   if (states.some(s => typeof s !== 'string' || !s.trim()) || new Set(states).size !== 4)
     err('Les quatre états doivent être renseignés et distincts.');

@@ -1,0 +1,311 @@
+version: 1
+name: Arène 2 contre 2
+rules:
+  rounds: 3
+  duration: 0
+  intermission: 2
+  min: 4
+  max: 4
+  delay: 30
+  fastAt: 4
+  fastDelay: 0
+  waiting: waiting
+  starting: starting
+  playing: playing
+  finished: finished
+  teams:
+    - name: Rouge
+      spawns:
+        - x: 100
+          y: 150
+        - x: 100
+          y: 230
+    - name: Bleu
+      spawns:
+        - x: 500
+          y: 300
+        - x: 500
+          y: 220
+variables:
+  - name: bonus
+    value: 0
+nodes:
+  - type: start
+    id: start
+    label: Début de partie
+    position:
+      x: 0
+      y: 0
+  - id: welcome
+    type: action
+    label: Présenter la partie
+    actions:
+      - type: broadcastMessage
+        message: "{players} joueurs · {rounds} manches"
+    position:
+      x: 265
+      y: 0
+  - id: rules
+    type: action
+    label: Annoncer les règles
+    actions:
+      - type: broadcastMessage
+        message: La dernière équipe en vie gagne la manche.
+    position:
+      x: 530
+      y: 0
+  - id: roundStart
+    type: event
+    label: Nouvelle manche
+    event: roundStart
+    position:
+      x: 0
+      y: 195
+  - id: freeze
+    type: action
+    label: Bloquer les joueurs
+    actions:
+      - type: lockMovement
+        target: all
+    position:
+      x: 265
+      y: 195
+  - id: hud_status
+    type: action
+    label: Afficher la manche
+    actions:
+      - type: showText
+        target: all
+        element: status
+        message: "Manche {round}/{rounds} · {team} · {teamWins} victoires"
+    position:
+      x: 530
+      y: 195
+  - id: pause
+    type: action
+    label: Attendre le départ
+    actions:
+      - type: wait
+        amount: 2
+    position:
+      x: 795
+      y: 195
+  - id: go
+    type: action
+    label: Libérer les joueurs
+    actions:
+      - type: unlockMovement
+        target: all
+    position:
+      x: 1060
+      y: 195
+  - id: fight
+    type: action
+    label: Donner le signal
+    actions:
+      - type: broadcastMessage
+        message: "Manche {round} · À vous de jouer !"
+    position:
+      x: 1325
+      y: 195
+  - id: join
+    type: event
+    label: Joueur réparti
+    event: join
+    position:
+      x: 0
+      y: 390
+  - id: roster
+    type: action
+    label: Annoncer l’équipe
+    actions:
+      - type: broadcastMessage
+        message: "{player} rejoint les {team}"
+    position:
+      x: 265
+      y: 390
+  - id: scoreboard
+    type: action
+    label: Afficher le score
+    actions:
+      - type: showText
+        target: actor
+        element: score
+        message: "{team} · {teamScore} points"
+    position:
+      x: 530
+      y: 390
+  - id: kill
+    type: event
+    label: Élimination
+    event: kill
+    position:
+      x: 0
+      y: 585
+  - id: killpoint
+    type: action
+    label: Marquer un point
+    actions:
+      - type: addScore
+        target: actor
+        amount: 1
+    position:
+      x: 265
+      y: 585
+  - type: condition
+    id: streak
+    label: Palier de 3 kills
+    condition:
+      metric: killsEvery
+      every: 3
+      min: ~
+      max: ~
+    position:
+      x: 530
+      y: 585
+  - id: reward
+    type: action
+    label: Ajouter la prime
+    actions:
+      - type: addScore
+        target: actor
+        amount: 10
+    position:
+      x: 795
+      y: 585
+  - id: count
+    type: action
+    label: Compter les primes
+    actions:
+      - type: addVariable
+        variable: bonus
+        value: 1
+    position:
+      x: 1060
+      y: 585
+  - id: bonus
+    type: action
+    label: Annoncer la prime
+    actions:
+      - type: broadcastMessage
+        message: "{player} · +10 points"
+    position:
+      x: 1325
+      y: 585
+  - id: teamSurvivor
+    type: event
+    label: Dernière équipe en vie
+    event: teamSurvivor
+    position:
+      x: 0
+      y: 780
+  - id: win
+    type: action
+    label: Victoire de l’équipe
+    actions:
+      - type: declareWinner
+        target: actor
+    position:
+      x: 265
+      y: 780
+  - id: victory
+    type: action
+    label: Annoncer la victoire
+    actions:
+      - type: broadcastMessage
+        message: "{winner} remporte la manche !"
+    position:
+      x: 530
+      y: 780
+  - id: stop
+    type: action
+    label: Figer les positions
+    actions:
+      - type: lockMovement
+        target: all
+    position:
+      x: 795
+      y: 780
+  - id: summary
+    type: action
+    label: Résumer la manche
+    actions:
+      - type: broadcastMessage
+        message: "{team} · {teamScore} points"
+    position:
+      x: 1060
+      y: 780
+  - type: end
+    id: end
+    label: Terminer la manche
+    position:
+      x: 1325
+      y: 780
+edges:
+  - from: start
+    to: welcome
+    label: ~
+  - from: welcome
+    to: rules
+    label: ~
+  - from: roundStart
+    to: freeze
+    label: ~
+  - from: freeze
+    to: hud_status
+    label: ~
+  - from: hud_status
+    to: pause
+    label: ~
+  - from: pause
+    to: go
+    label: ~
+  - from: go
+    to: fight
+    label: ~
+  - from: join
+    to: roster
+    label: ~
+  - from: roster
+    to: scoreboard
+    label: ~
+  - from: kill
+    to: killpoint
+    label: ~
+  - from: killpoint
+    to: streak
+    label: ~
+  - from: streak
+    to: reward
+    label: "true"
+  - from: reward
+    to: count
+    label: ~
+  - from: count
+    to: bonus
+    label: ~
+  - from: teamSurvivor
+    to: win
+    label: ~
+  - from: win
+    to: victory
+    label: ~
+  - from: victory
+    to: stop
+    label: ~
+  - from: stop
+    to: summary
+    label: ~
+  - from: summary
+    to: end
+    label: ~
+ui:
+  file: arena_screen.yml
+  labels:
+    - id: status
+      text: "{player} · {players}"
+    - id: score
+      text: "Points · {score}"
+    - id: kills
+      text: "Éliminations · {kills}"
+  source: "# Interface de jeu de la partie en trois manches\nScreen:\n  Size: [640, 360]\n  Scale: Expand\nStyles:\n  MatchStatus:\n    TextSize: 14\n    TextColor: \"#f6d891\"\n    Align: Center\n    BorderWidth: 0\n  ScoreCounter:\n    TextSize: 12\n    TextColor: \"#ffffff\"\n    Align: Center\n    BorderWidth: 0\nElements:\n  - Type: Container\n    Anchor: Top\n    Position: [0, 20]\n    Size: [300, 24]\n    Children:\n      - Type: Label\n        Id: status\n        Anchor: Center\n        Position: [0, 0]\n        Size: [300, 24]\n        Text: \"{player} · {players}\"\n        Style: MatchStatus\n  - Type: Label\n    Id: score\n    Anchor: Bottom\n    Position: [-170, -20]\n    Size: [240, 24]\n    Text: \"Points · {score}\"\n    Style: ScoreCounter\n    Visible: false\n  - Type: Label\n    Id: kills\n    Anchor: Bottom\n    Position: [170, -20]\n    Size: [240, 24]\n    Text: \"Éliminations · {kills}\"\n    Style: ScoreCounter\n    Visible: false\n"

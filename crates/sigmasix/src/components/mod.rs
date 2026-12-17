@@ -531,16 +531,46 @@ pub struct MinimapMarker
 net_struct!(MinimapMarker { color, size, edge });
 
 
-/// End of a Blueprint match, seen by one player. Set by the server, replicated so the
-/// client shows its result screen.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct MatchResult
+/// Stage of a Blueprint match, as clients show it.
+pub mod stage
 {
-    pub finished: bool,
-    /// This player is among the declared winners.
-    pub won:      bool,
-    /// Winner names as Blueprint wrote them ("J1, J2"), empty without `declareWinner`.
-    pub winner:   String,
+    /// Waiting for players or counting down to the start: the waiting room screen.
+    pub const LOBBY: u8    = 1;
+    pub const PLAYING: u8  = 2;
+    /// Over: the result screen.
+    pub const FINISHED: u8 = 3;
 }
 
-net_struct!(MatchResult { finished, won, winner });
+/// The Blueprint match, on one entity. Set by the server, replicated for the client screens.
+/// Absent without Blueprint rules (the game then plays as usual).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MatchInfo
+{
+    /// One of [`stage`].
+    pub stage:       u8,
+    /// Seconds before the start, during the countdown (0 while waiting for players).
+    pub countdown:   u32,
+    /// Players needed to start (`rules.min`).
+    pub min_players: u32,
+    /// Names of the connected players.
+    pub players:     Vec<String>,
+    /// Winner names as Blueprint wrote them ("J1, J2"), empty without `declareWinner`.
+    pub winner:      String,
+}
+
+net_struct!(MatchInfo { stage, countdown, min_players, players, winner });
+
+/// One player's part in the match. Set by the server, replicated.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MatchPlayer
+{
+    /// Spectator: joined after the start (or the match is over). Moves through
+    /// everything, cannot shoot, is invisible to the others.
+    pub ghost: bool,
+    /// Among the declared winners.
+    pub won:   bool,
+    /// Blueprint spectator: not part of the current match, so no result screen.
+    pub spectator: bool,
+}
+
+net_struct!(MatchPlayer { ghost, won, spectator });

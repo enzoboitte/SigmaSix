@@ -17,91 +17,40 @@ variables:
   - name: bonus
     value: 0
 nodes:
-  - id: start
-    type: start
+  - type: start
+    id: start
     label: Début de partie
     position:
       x: 0
       y: 0
   - id: welcome
     type: action
-    label: Annonce
+    label: Présenter la partie
     actions:
       - type: broadcastMessage
-        message: "En jeu · {players} joueurs"
+        message: "{players} joueurs · {rounds} manches"
     position:
-      x: 295
+      x: 265
       y: 0
-  - id: kill
-    type: event
-    event: kill
-    label: Joueur éliminé
-    position:
-      x: 0
-      y: 185
-  - id: streak
-    type: condition
-    label: Palier de kills
-    condition:
-      metric: killsEvery
-      every: 3
-      min: ~
-      max: ~
-    position:
-      x: 295
-      y: 185
-  - id: reward
+  - id: rules
     type: action
-    label: Prime
+    label: Annoncer les règles
     actions:
-      - type: addScore
-        target: actor
-        amount: 10
-      - type: addVariable
-        variable: bonus
-        value: 1
       - type: broadcastMessage
-        message: "{player} · +10 points"
+        message: Le dernier survivant gagne la manche.
     position:
-      x: 590
-      y: 185
-  - id: survivor
+      x: 530
+      y: 0
+  - id: roundStart
     type: event
-    event: survivor
-    label: Dernier en vie
-    position:
-      x: 0
-      y: 390
-  - id: win
-    type: action
-    label: Victoire
-    actions:
-      - type: declareWinner
-        target: actor
-      - type: broadcastMessage
-        message: "{winner} remporte la manche !"
-    position:
-      x: 295
-      y: 390
-  - id: end
-    type: end
-    label: Fin de manche
-    position:
-      x: 590
-      y: 390
-  - type: event
-    id: spawn
-    event: roundStart
     label: Nouvelle manche
+    event: roundStart
     position:
       x: 0
-      y: 600
-  - type: action
-    id: ready
-    label: Placement
-    position:
-      x: 295
-      y: 600
+      y: 195
+  - id: placement
+    type: action
+    label: Tirer un point de départ
     actions:
       - type: teleport
         target: all
@@ -112,34 +61,216 @@ nodes:
           - x: 500
             y: 300
         radius: 40
+    position:
+      x: 265
+      y: 195
+  - id: freeze
+    type: action
+    label: Bloquer les joueurs
+    actions:
       - type: lockMovement
         target: all
+    position:
+      x: 530
+      y: 195
+  - id: hud_status
+    type: action
+    label: Afficher la manche
+    actions:
       - type: showText
-        element: status
         target: all
+        element: status
         message: "Manche {round}/{rounds} · {player} · {wins} victoires"
+    position:
+      x: 795
+      y: 195
+  - id: pause
+    type: action
+    label: Attendre le départ
+    actions:
       - type: wait
         amount: 2
+    position:
+      x: 1060
+      y: 195
+  - id: go
+    type: action
+    label: Libérer les joueurs
+    actions:
       - type: unlockMovement
         target: all
+    position:
+      x: 1325
+      y: 195
+  - id: fight
+    type: action
+    label: Donner le signal
+    actions:
+      - type: broadcastMessage
+        message: "Manche {round} · À vous de jouer !"
+    position:
+      x: 1590
+      y: 195
+  - id: kill
+    type: event
+    label: Élimination
+    event: kill
+    position:
+      x: 0
+      y: 390
+  - id: killpoint
+    type: action
+    label: Marquer un point
+    actions:
+      - type: addScore
+        target: actor
+        amount: 1
+    position:
+      x: 265
+      y: 390
+  - type: condition
+    id: streak
+    label: Palier de 3 kills
+    condition:
+      metric: killsEvery
+      every: 3
+      min: ~
+      max: ~
+    position:
+      x: 530
+      y: 390
+  - id: reward
+    type: action
+    label: Ajouter la prime
+    actions:
+      - type: addScore
+        target: actor
+        amount: 10
+    position:
+      x: 795
+      y: 390
+  - id: count
+    type: action
+    label: Compter les primes
+    actions:
+      - type: addVariable
+        variable: bonus
+        value: 1
+    position:
+      x: 1060
+      y: 390
+  - id: bonus
+    type: action
+    label: Annoncer la prime
+    actions:
+      - type: broadcastMessage
+        message: "{player} · +10 points"
+    position:
+      x: 1325
+      y: 390
+  - id: survivor
+    type: event
+    label: Dernier survivant
+    event: survivor
+    position:
+      x: 0
+      y: 585
+  - id: win
+    type: action
+    label: Désigner le vainqueur
+    actions:
+      - type: declareWinner
+        target: actor
+    position:
+      x: 265
+      y: 585
+  - id: victory
+    type: action
+    label: Annoncer la victoire
+    actions:
+      - type: broadcastMessage
+        message: "{winner} remporte la manche !"
+    position:
+      x: 530
+      y: 585
+  - id: stop
+    type: action
+    label: Figer les positions
+    actions:
+      - type: lockMovement
+        target: all
+    position:
+      x: 795
+      y: 585
+  - id: summary
+    type: action
+    label: Résumer la manche
+    actions:
+      - type: broadcastMessage
+        message: "{player} · {score} points"
+    position:
+      x: 1060
+      y: 585
+  - type: end
+    id: end
+    label: Terminer la manche
+    position:
+      x: 1325
+      y: 585
 edges:
   - from: start
     to: welcome
     label: ~
+  - from: welcome
+    to: rules
+    label: ~
+  - from: roundStart
+    to: placement
+    label: ~
+  - from: placement
+    to: freeze
+    label: ~
+  - from: freeze
+    to: hud_status
+    label: ~
+  - from: hud_status
+    to: pause
+    label: ~
+  - from: pause
+    to: go
+    label: ~
+  - from: go
+    to: fight
+    label: ~
   - from: kill
+    to: killpoint
+    label: ~
+  - from: killpoint
     to: streak
     label: ~
   - from: streak
     to: reward
     label: "true"
+  - from: reward
+    to: count
+    label: ~
+  - from: count
+    to: bonus
+    label: ~
   - from: survivor
     to: win
     label: ~
   - from: win
-    to: end
+    to: victory
     label: ~
-  - from: spawn
-    to: ready
+  - from: victory
+    to: stop
+    label: ~
+  - from: stop
+    to: summary
+    label: ~
+  - from: summary
+    to: end
     label: ~
 ui:
   file: arena_screen.yml

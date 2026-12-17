@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { CONNECTION_LIMIT } from '../match.js';
 import { Match } from '../simulation.js';
 
 export default function SimulationPanel({ bp, setTrace }) {
@@ -29,6 +30,9 @@ export default function SimulationPanel({ bp, setTrace }) {
       setError(err.message);
     }
   }
+  const connected = m.players.length + m.spectators.length;
+  const watching =
+    m.active || m.intermission || m.state === m.rules.finished || m.players.length >= m.rules.max;
   const actor = m.players.find((p) => p.name === player) ?? m.players[0];
   const zones = bp.nodes.filter((n) => n.type === 'event' && n.event === 'zone');
   return (
@@ -42,16 +46,31 @@ export default function SimulationPanel({ bp, setTrace }) {
           Réinitialiser
         </button>
       </div>
+      {m.teams.map((t) => (
+        <div key={t.name} className="team-summary">
+          <strong>{t.name}</strong>
+          <span>
+            {t.score} pts · {t.wins} manches gagnées
+          </span>
+          <small>
+            {m.players
+              .filter((p) => p.team === t)
+              .map((p) => p.name)
+              .join(' · ') || 'En attente'}
+          </small>
+        </div>
+      ))}
       {error && <p className="message-error">{error}</p>}
       {m.winner && <strong>Victoire de {m.winner}</strong>}
-      <fieldset disabled={!!error || m.state === bp.rules.finished}>
+      {m.state === m.rules.finished && <p>Retour au salon dans {m.remaining} s</p>}
+      <fieldset disabled={!!error}>
         <div className="btn-row">
           <button
             className="btn launch"
-            disabled={m.players.length >= bp.rules.max}
+            disabled={connected >= CONNECTION_LIMIT}
             onClick={() => act(() => m.join())}
           >
-            + Joueur ({m.players.length}/{bp.rules.max})
+            {watching ? '+ Spectateur' : '+ Joueur'} ({connected}/{CONNECTION_LIMIT})
           </button>
           {[1, 5, 30].map((t) => (
             <button className="btn btn-sm" key={t} onClick={() => act(() => m.tick(t))}>
@@ -59,6 +78,21 @@ export default function SimulationPanel({ bp, setTrace }) {
             </button>
           ))}
         </div>
+        <p className="field-hint">
+          {m.players.length}/{bp.rules.max} participants · {m.spectators.length} spectateurs
+        </p>
+        {m.spectators.map((p) => (
+          <div key={p.name} className="line">
+            <small>{p.name} · Spectateur</small>
+            <button
+              className="btn btn-sm"
+              aria-label={'Déconnecter ' + p.name}
+              onClick={() => act(() => m.leave(p))}
+            >
+              ×
+            </button>
+          </div>
+        ))}
         {actor && (
           <>
             <p className="field-hint">Sélectionnez le joueur qui agit, puis sa cible.</p>
@@ -73,7 +107,9 @@ export default function SimulationPanel({ bp, setTrace }) {
                 </small>
                 <button
                   className="btn btn-sm"
-                  disabled={!m.active || !actor.hp || !p.hp || actor === p}
+                  disabled={
+                    !m.active || !actor.hp || !p.hp || actor === p || !!(p.team && p.team === actor.team)
+                  }
                   onClick={() =>
                     act(() => {
                       m.damage(p, 100, actor);

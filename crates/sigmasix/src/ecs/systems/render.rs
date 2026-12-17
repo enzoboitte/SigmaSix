@@ -1,7 +1,9 @@
 use raylib::ffi::{self, Rectangle, Texture2D, Vector2};
 use sigma_ecs::{Entity, Registry};
 
-use crate::components::{Dead, ShaderComponent, ShaderUniform, Sprite, Transform2D, WHITE};
+use crate::components::{
+    Dead, LocalPlayer, MatchPlayer, ShaderComponent, ShaderUniform, Sprite, Transform2D, WHITE,
+};
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
 use crate::render::layers;
@@ -33,6 +35,13 @@ impl System for RenderSystem
         for (e, _) in order
         {
             let mut s = *r.get_untracked::<Sprite>(e);
+            // Spectators: invisible to the others, see-through for themselves.
+            if r.try_get_untracked::<MatchPlayer>(e).is_some_and(|m| m.ghost)
+            {
+                if !r.has::<LocalPlayer>(e)
+                { continue; }
+                s.color.a = 90;
+            }
             // Corpse: darkened so it no longer reads as a live enemy.
             if r.has::<Dead>(e)
             { s.color = unsafe { ffi::ColorBrightness(s.color, -0.55) }; }

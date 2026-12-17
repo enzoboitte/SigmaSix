@@ -40,6 +40,31 @@ export default function Settings({ bp, update }) {
       setError(err.message);
     }
   }
+  const teams = bp.rules.teams ?? [];
+  const saveTeams = (next) => {
+    const patch = { rules: { ...bp.rules, teams: next } };
+    if (Boolean(next.length) !== Boolean(teams.length)) {
+      const from = next.length ? 'survivor' : 'teamSurvivor';
+      const event = next.length ? 'teamSurvivor' : 'survivor';
+      // Keep the victory branch connected when switching a survival game between modes.
+      if (!bp.nodes.some((n) => n.event === event)) {
+        patch.nodes = bp.nodes.map((n) => {
+          if (n.event !== from) return n;
+          const label = ['Dernier en vie', 'Dernier survivant', 'Dernière équipe en vie'].includes(
+            n.label,
+          )
+            ? next.length
+              ? 'Dernière équipe en vie'
+              : 'Dernier survivant'
+            : n.label;
+          return { ...n, event, label };
+        });
+      }
+    }
+    update(patch);
+  };
+  const editTeam = (index, patch) =>
+    saveTeams(teams.map((t, i) => (i === index ? { ...t, ...patch } : t)));
   const vars = bp.variables;
   function change(index, patch) {
     update({ variables: vars.map((v, i) => (i === index ? { ...v, ...patch } : v)) });
@@ -51,6 +76,117 @@ export default function Settings({ bp, update }) {
         Salon
       </h2>
       {fields({ min: 'Joueurs minimum', max: 'Joueurs maximum' }, true)}
+      {fields({ restart: 'Relance après la fin (s)' }, true)}
+      <p className="field-hint">
+        16 connexions au total. Les arrivants en cours de partie restent spectateurs et passent en
+        priorité à la relance.
+      </p>
+      <h2>
+        <Users />
+        Équipes
+      </h2>
+      {!teams.length ? (
+        <button
+          className="btn"
+          onClick={() =>
+            saveTeams([
+              { name: 'Rouge', spawns: [{ x: 100, y: 150 }] },
+              { name: 'Bleu', spawns: [{ x: 500, y: 300 }] },
+            ])
+          }
+        >
+          Activer les équipes
+        </button>
+      ) : (
+        <>
+          <p className="field-hint">
+            Répartition équilibrée à l’arrivée. Les tirs alliés sont bloqués. Chaque point gagné compte
+            aussi pour l’équipe. Le départ le moins utilisé est attribué à chaque joueur.
+          </p>
+          {teams.map((team, i) => {
+            const setPoints = (spawns) => editTeam(i, { spawns });
+            return (
+              <div key={i} className="team-editor">
+                <div className="line">
+                  <input
+                    className="input"
+                    aria-label={'Nom de l’équipe ' + (i + 1)}
+                    value={team.name}
+                    onChange={(e) => editTeam(i, { name: e.target.value })}
+                  />
+                  {teams.length > 2 && (
+                    <button
+                      className="btn btn-sm"
+                      aria-label={'Supprimer ' + team.name}
+                      onClick={() => saveTeams(teams.filter((t) => t !== team))}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+                {team.spawns.map((pt, j) => (
+                  <div className="line" key={j}>
+                    {['x', 'y'].map((k) => (
+                      <label key={k} className="field">
+                        {k.toUpperCase()} {j + 1}
+                        <input
+                          className="input"
+                          type="number"
+                          aria-label={team.name + ' ' + k.toUpperCase() + ' ' + (j + 1)}
+                          value={pt[k]}
+                          onChange={(e) =>
+                            setPoints(
+                              team.spawns.map((v, n) =>
+                                n === j
+                                  ? { ...v, [k]: e.target.value === '' ? '' : Number(e.target.value) }
+                                  : v,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                    ))}
+                    {team.spawns.length > 1 && (
+                      <button
+                        className="btn btn-sm"
+                        aria-label={'Retirer le départ ' + (j + 1)}
+                        onClick={() => setPoints(team.spawns.filter((_, n) => n !== j))}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button
+                  className="btn btn-sm"
+                  disabled={team.spawns.length >= 64}
+                  onClick={() => setPoints([...team.spawns, { x: 0, y: 0 }])}
+                >
+                  + Point de départ
+                </button>
+              </div>
+            );
+          })}
+          <div className="line">
+            <button
+              className="btn btn-sm"
+              disabled={teams.length >= bp.rules.max}
+              onClick={() =>
+                saveTeams([...teams, { name: 'Équipe ' + (teams.length + 1), spawns: [{ x: 0, y: 0 }] }])
+              }
+            >
+              + Équipe
+            </button>
+            <button className="btn btn-sm" onClick={() => saveTeams([])}>
+              Mode individuel
+            </button>
+          </div>
+          <p className="field-hint">
+            Reliez « Dernière équipe en vie » à « Déclarer vainqueur » avec la cible Joueur actif pour
+            récompenser toute son équipe.
+          </p>
+        </>
+      )}
       <h2>
         <Timer />
         Démarrage

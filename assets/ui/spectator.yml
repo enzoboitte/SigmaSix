@@ -1,0 +1,22 @@
+# Bandeau du mode spectateur (crates/sigmasix/src/menu/mod.rs, MatchScreens).
+# Affiché à un joueur arrivé pendant une partie, ou qui a choisi REJOUER à la fin.
+Screen:
+  Size: [640, 360]
+  Scale: Expand
+Elements:
+  - Type: Container
+    Anchor: Top
+    Position: [0, 48]
+    Size: [420, 40]
+    Children:
+      - Type: Label
+        Text: SPECTATEUR
+        Position: [0, 0]
+        Size: [420, 20]
+        Style: MenuTitle
+      - Type: Label
+        Id: message
+        Text: EN ATTENTE DE LA PROCHAINE PARTIE
+        Position: [0, 20]
+        Size: [420, 16]
+        Style: MenuSmallCenter

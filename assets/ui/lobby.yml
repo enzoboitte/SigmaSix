@@ -1,0 +1,141 @@
+# Salle d'attente Blueprint (crates/sigmasix/src/menu/mod.rs, MatchScreens).
+# Pas de scène : la liste des joueurs connectés, leur nombre et le décompte avant le début.
+Screen:
+  Size: [640, 360]
+  Scale: Expand
+Elements:
+  - Type: Image
+    Image: ../tds-modern-gui-pixel-art/PNG/Loading Screen/Background.png
+    Cover: true
+  - Type: Container
+    Anchor: Center
+    Size: [640, 360]
+    Children:
+      - Type: Image
+        Anchor: Center
+        Size: [420, 320]
+        Image: ../tds-modern-gui-pixel-art/PNG/Pause menu/BG.png
+        Slice: [4, 34, 4, 8]
+        Children:
+          - Type: Label
+            Text: SALLE D'ATTENTE
+            Position: [0, 6]
+            Size: [420, 26]
+            Style: MenuTitle
+          - Type: Label
+            Id: status
+            Text: EN ATTENTE DE JOUEURS
+            Position: [0, 46]
+            Size: [420, 18]
+            Style: MenuTitle
+          - Type: Label
+            Id: count
+            Text: 0 JOUEUR
+            Position: [0, 66]
+            Size: [420, 14]
+            Style: MenuSmallCenter
+          - Type: Label
+            Id: player0
+            Text: ""
+            Position: [40, 92]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player1
+            Text: ""
+            Position: [40, 114]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player2
+            Text: ""
+            Position: [40, 136]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player3
+            Text: ""
+            Position: [40, 158]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player4
+            Text: ""
+            Position: [40, 180]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player5
+            Text: ""
+            Position: [40, 202]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player6
+            Text: ""
+            Position: [40, 224]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player7
+            Text: ""
+            Position: [40, 246]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player8
+            Text: ""
+            Position: [220, 92]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player9
+            Text: ""
+            Position: [220, 114]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player10
+            Text: ""
+            Position: [220, 136]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player11
+            Text: ""
+            Position: [220, 158]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player12
+            Text: ""
+            Position: [220, 180]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player13
+            Text: ""
+            Position: [220, 202]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player14
+            Text: ""
+            Position: [220, 224]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Label
+            Id: player15
+            Text: ""
+            Position: [220, 246]
+            Size: [160, 18]
+            Style: MenuText
+          - Type: Button
+            Text: QUITTER
+            Anchor: Bottom
+            Position: [0, -14]
+            Size: [200, 32]
+            Image: ../tds-modern-gui-pixel-art/PNG/Main menu/Button BG.png
+            Slice: [4, 4, 4, 4]
+            Style: MenuButton
+            Action: Quit

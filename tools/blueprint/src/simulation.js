@@ -1,4 +1,4 @@
-import { defaults } from './match.js';
+import { CONNECTION_LIMIT, defaults } from './match.js';
 
 export function literal(value) {
   if (value === 'true' || value === 'false') return value === 'true';
@@ -31,6 +31,8 @@ export class Match {
   constructor(bp) {
     this.bp = bp;
     this.rules = { ...defaults, ...bp.rules };
+    this.teams = (this.rules.teams ?? []).map((t) => ({ ...t, name: t.name.trim(), score: 0, wins: 0 }));
+    this.winningTeams = [];
     this.round = 1;
     this.winners = [];
     this.intermission = false;
@@ -38,6 +40,7 @@ export class Match {
     this.time = this.roundTime = this.remaining = this.serial = 0;
     this.days = 1;
     this.players = [];
+    this.spectators = [];
     this.variables = Object.fromEntries((bp.variables ?? []).map((v) => [v.name, v.value]));
     this.queue = [];
     this.log = [];
@@ -50,9 +53,16 @@ export class Match {
   get active() {
     return ![this.rules.waiting, this.rules.starting, this.rules.finished].includes(this.state);
   }
+  get teamsAlive() {
+    return new Set(this.alive.map((p) => p.team).filter(Boolean)).size;
+  }
   values(p) {
     return {
       ...this.variables,
+      team: p?.team?.name ?? '',
+      teamScore: p?.team?.score ?? 0,
+      teamWins: p?.team?.wins ?? 0,
+      teamsAlive: this.teamsAlive,
       round: this.round,
       rounds: this.rules.rounds,
       wins: p?.wins ?? 0,
@@ -92,16 +102,31 @@ export class Match {
   transition(state) {
     if (state === this.state) return;
     this.state = state;
+    if (state === this.rules.finished) {
+      this.remaining = this.rules.restart;
+      for (const p of this.players) p.locked = false;
+    }
     this.note(state);
     this.emit('state');
+  }
+  selectTeams(teams) {
+    this.winningTeams = [...new Set(teams)].sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    );
+    this.winner = this.winningTeams.map((t) => t.name).join(', ');
+    this.winners = this.players.filter((p) => this.winningTeams.includes(p.team));
   }
   endRound() {
     if (this.intermission || this.state === this.rules.finished) return;
     this.queue = [];
+    for (const t of this.winningTeams) t.wins++;
     for (const p of this.winners) p.wins++;
     this.emit('roundEnd', this.winners[0]);
     if (this.round >= this.rules.rounds) {
-      if (this.rules.rounds > 1) {
+      if (this.teams.length) {
+        const best = Math.max(...this.teams.map((t) => t.wins));
+        this.selectTeams(this.teams.filter((t) => best && t.wins === best));
+      } else if (this.rules.rounds > 1) {
         const best = Math.max(0, ...this.players.map((p) => p.wins));
         this.winner = this.players
           .filter((p) => best && p.wins === best)
@@ -124,8 +149,10 @@ export class Match {
       this.queue = [];
       this.winner = '';
       this.winners = [];
+      this.winningTeams = [];
       this.lastKiller = null;
       for (const p of this.players) Object.assign(p, { hp: 100, zones: {}, locked: false });
+      for (const p of this.players) if (p.spawn) Object.assign(p, p.spawn);
       this.transition(this.rules.playing);
       this.emit('roundStart');
       return;
@@ -141,6 +168,7 @@ export class Match {
     if (!starting) this.remaining = r.delay;
     if (this.players.length >= r.fastAt) this.remaining = Math.min(this.remaining, r.fastDelay);
     if (!this.remaining) {
+      for (const p of this.players) if (p.spawn) Object.assign(p, p.spawn);
       this.transition(r.playing);
       this.emit('start');
       this.emit('roundStart');
@@ -150,9 +178,44 @@ export class Match {
     }
   }
   join() {
-    if (this.players.length >= this.rules.max || this.state === this.rules.finished) return;
-    const p = {
-      name: 'J' + ++this.serial,
+    return this.joinBatch(1)[0];
+  }
+  joinBatch(count) {
+    const incoming = [];
+    while (incoming.length < count && this.players.length + this.spectators.length < CONNECTION_LIMIT) {
+      const p = { name: 'J' + ++this.serial };
+      this.spectators.push(p);
+      incoming.push(p);
+    }
+    this.admit();
+    this.lobby();
+    this.run();
+    return incoming;
+  }
+  admit() {
+    if (this.active || this.intermission || this.state === this.rules.finished) return;
+    const joining = this.spectators.splice(0, this.rules.max - this.players.length);
+    for (const p of joining) this.participate(p);
+    for (const p of joining) {
+      this.emit('join', p);
+      this.run();
+    }
+  }
+  restart() {
+    const connected = [...this.spectators, ...this.players].map(({ name }) => ({ name }));
+    const { serial, time, log } = this;
+    Object.assign(this, new Match(this.bp), {
+      serial,
+      time,
+      log,
+      spectators: connected,
+      lastKiller: null,
+    });
+    this.note('Retour au salon');
+    this.admit();
+  }
+  participate(p) {
+    Object.assign(p, {
       wins: 0,
       locked: false,
       hp: 100,
@@ -164,27 +227,50 @@ export class Match {
       zones: {},
       hud: {},
       items: {},
-    };
+    });
+    if (this.teams.length) {
+      const size = (t) => this.players.filter((q) => q.team === t).length;
+      p.team = [...this.teams].sort((a, b) => size(a) - size(b))[0];
+      const used = (pt) =>
+        this.players.filter((q) => q.team === p.team && q.spawn?.x === pt.x && q.spawn?.y === pt.y)
+          .length;
+      p.spawn = [...p.team.spawns].sort((a, b) => used(a) - used(b))[0];
+      Object.assign(p, p.spawn);
+    }
     this.players.push(p);
-    this.emit('join', p);
-    this.lobby();
-    this.run();
-    return p;
   }
   leave(p) {
-    const before = this.alive.length;
+    if (this.spectators.includes(p)) {
+      this.spectators = this.spectators.filter((q) => q !== p);
+      return;
+    }
+    if (!this.players.includes(p)) return;
+    const before = this.alive.length,
+      teamsBefore = this.teamsAlive;
     this.players = this.players.filter((x) => x !== p);
+    if (this.state === this.rules.finished) return;
     this.emit('leave', p);
-    this.survivor(before);
+    this.survivor(before, teamsBefore);
+    this.admit();
     this.lobby();
     this.run();
   }
-  survivor(before) {
+  survivor(before, teamsBefore) {
+    if (this.active && teamsBefore > 1 && this.teamsAlive === 1)
+      this.emit('teamSurvivor', this.alive[0]);
     if (this.active && before > 1 && this.alive.length === 1) this.emit('survivor', this.alive[0]);
   }
   damage(p, amount, killer) {
-    if (!p?.hp || !this.active) return;
-    const before = this.alive.length;
+    if (
+      !this.players.includes(p) ||
+      this.spectators.includes(killer) ||
+      !p?.hp ||
+      !this.active ||
+      (killer !== p && p.team && killer?.team === p.team)
+    )
+      return;
+    const before = this.alive.length,
+      teamsBefore = this.teamsAlive;
     p.hp = Math.max(0, p.hp - amount);
     if (p.hp) return;
     p.deaths++;
@@ -196,7 +282,7 @@ export class Match {
       this.emit('kill', killer, p);
     }
     this.emit('death', p, p);
-    this.survivor(before);
+    this.survivor(before, teamsBefore);
   }
   move(p, x, y) {
     if (p.locked) return;
@@ -210,8 +296,19 @@ export class Match {
   }
   tick(seconds = 1) {
     const path = new Set();
-    for (let i = 0; i < seconds && this.state !== this.rules.finished; i++) {
+    if (this.state === this.rules.waiting) {
+      this.lobby();
+      this.run();
+    }
+    for (let i = 0; i < seconds; i++) {
       this.time++;
+      if (this.state === this.rules.finished) {
+        if (--this.remaining === 0) {
+          this.restart();
+          break;
+        }
+        continue;
+      }
       if (this.active) {
         this.roundTime++;
         this.emit('tick');
@@ -282,6 +379,15 @@ export class Match {
         this.days += a.amount;
         return;
       case 'declareWinner':
+        if (this.teams.length) {
+          const best = Math.max(...this.teams.map((t) => t.score));
+          this.selectTeams(
+            a.target === 'leader'
+              ? this.teams.filter((t) => t.score === best)
+              : targets.map((p) => p.team),
+          );
+          return;
+        }
         this.winners = targets;
         this.winner = targets.map((p) => p.name).join(', ');
         return;
@@ -306,6 +412,7 @@ export class Match {
         }
         case 'addScore':
           p.score += a.amount;
+          if (p.team) p.team.score += a.amount;
           break;
         case 'killPlayer':
         case 'eliminatePlayer':
@@ -318,6 +425,7 @@ export class Match {
           if (p.hp) p.hp = Math.min(100, p.hp + a.amount);
           break;
         case 'revivePlayer':
+          if (!p.hp && p.spawn) Object.assign(p, p.spawn);
           p.hp = 100;
           break;
         case 'giveItem':

@@ -8,12 +8,17 @@ export const EVENTS = {
   countdown: 'Décompte lancé',
   kill: 'Élimination',
   death: 'Mort du joueur',
+  teamSurvivor: 'Dernière équipe en vie',
   survivor: 'Dernier survivant',
   zone: 'Zone occupée',
   tick: 'Chaque seconde',
   state: 'Changement d’état',
 };
 export const METRICS = {
+  team: 'Équipe',
+  teamScore: 'Score de l’équipe',
+  teamWins: 'Victoires de l’équipe',
+  teamsAlive: 'Équipes en vie',
   round: 'Manche',
   rounds: 'Nombre de manches',
   wins: 'Manches gagnées',
@@ -30,7 +35,9 @@ export const METRICS = {
   winner: 'Vainqueur',
 };
 export const OPS = ['=', '≠', '≥', '>', '≤', '<'];
+export const CONNECTION_LIMIT = 16;
 export const defaults = {
+  restart: 10,
   rounds: 1,
   duration: 0,
   intermission: 5,

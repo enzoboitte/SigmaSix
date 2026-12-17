@@ -123,6 +123,54 @@ fn automatic_match_on_real_server() -> std::io::Result<()>
     assert_eq!(r.get_untracked::<State>(state).phase, "playing");
     let a = server.entity_for_peer(clients[0].peer_id()).unwrap();
     let b = server.entity_for_peer(clients[1].peer_id()).unwrap();
+    // A full two-player duel must still admit a third connection.
+    let mut observer = Client::new("duel")?;
+    observer.connect(ep)?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let ghost = loop
+    {
+        assert!(Instant::now() < deadline, "spectator connection timed out");
+        relay.poll(&mut server, &mut r)?;
+        for event in observer.poll()?
+        {
+            assert_ne!(event.event_type, EventType::Message);
+        }
+        if let Some(id) = server.entity_for_peer(observer.peer_id())
+        {
+            break id;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert_eq!(r.get_untracked::<State>(state).spectators, [ghost]);
+    assert!(!r.has::<Stats>(ghost));
+    let ghost_x = r.get_untracked::<Transform2D>(ghost).x;
+    let stray = r.create();
+    r.add(
+        stray,
+        Transform2D {
+            x: ghost_x,
+            y: 100.,
+        },
+    );
+    r.add(
+        stray,
+        Collider {
+            w:        2.,
+            h:        2.,
+            offset_x: 0.,
+            offset_y: 0.,
+        },
+    );
+    r.add(
+        stray,
+        Projectile {
+            owner:  a,
+            damage: 100,
+        },
+    );
+    relay.poll(&mut server, &mut r)?;
+    assert!(r.has::<Projectile>(stray));
+    assert_eq!(r.get_untracked::<Player>(ghost).health, 90);
     let shot = r.create();
     let x = r.get_untracked::<Transform2D>(b).x;
     r.add(shot, Transform2D { x, y: 100. });

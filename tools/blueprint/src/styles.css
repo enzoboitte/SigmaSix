@@ -655,3 +655,15 @@ body { font-size: 13px; }
   .error-badge-list {position:fixed;left:8px;top:55px;max-width:94vw}
 }
 .executed .block {outline:2px solid #62dbb6;outline-offset:4px;box-shadow:0 0 24px #62dbb62e}
+
+.team-editor, .team-summary {
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #10151c55;
+}
+.team-editor .input {width: 100%}
+.team-editor .line:first-child {margin-top: 0}
+.team-summary {display: grid; grid-template-columns: 1fr auto; gap: 5px}
+.team-summary small {grid-column: 1/-1; color: var(--text-muted)}

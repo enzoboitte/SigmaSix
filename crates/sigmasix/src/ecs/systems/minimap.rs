@@ -8,7 +8,7 @@ use raylib::ffi::{self, Color, Rectangle, RenderTexture2D, Shader, Vector2};
 use sigma_ecs::Registry;
 use sigma_ui::Screen;
 
-use crate::components::{MinimapMarker, Transform2D};
+use crate::components::{MatchPlayer, MinimapMarker, Transform2D};
 use crate::core::system::System;
 use crate::ecs::systems::interpolation::render_position;
 use crate::net::local_player;
@@ -165,6 +165,7 @@ impl System for MinimapSystem
                 .entities_with::<MinimapMarker>()
                 .into_iter()
                 .filter(|&e| e != me)
+                .filter(|&e| !r.try_get_untracked::<MatchPlayer>(e).is_some_and(|m| m.ghost))
                 .filter_map(|e| r.try_get_untracked::<MinimapMarker>(e).map(|m| (e, *m)))
                 .collect();
             for (e, m) in markers

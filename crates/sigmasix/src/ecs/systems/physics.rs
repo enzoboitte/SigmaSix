@@ -95,7 +95,18 @@ impl PhysicsSystem
             .entity_bodies
             .keys()
             .copied()
-            .filter(|&e| !reg.has::<ColliderComp>(e) || !reg.has::<Transform2D>(e))
+            .filter(|&e| {
+                !reg.has::<ColliderComp>(e)
+                    || !reg.has::<Transform2D>(e)
+                    // Sensor switched (ghost): the body is rebuilt with the new setting.
+                    || self.bodies[self.entity_bodies[&e]]
+                        .colliders()
+                        .first()
+                        .is_some_and(|&c| {
+                            reg.try_get_untracked::<ColliderComp>(e)
+                                .is_some_and(|comp| self.colliders[c].is_sensor() != comp.is_trigger)
+                        })
+            })
             .collect();
         for e in stale
         {

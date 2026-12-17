@@ -4,7 +4,7 @@ pub use display::DisplayMessage;
 mod graph;
 mod server;
 use graph::invalid;
-pub use graph::{Blueprint, Rules};
+pub use graph::{Blueprint, Rules, Team};
 use rand::seq::SliceRandom;
 pub use server::{hit, Bindings};
 pub use sigma_ecs::{Entity, Registry};
@@ -47,8 +47,15 @@ pub struct Damage
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct TeamStats
+{
+    pub score: u64,
+    pub wins:  u64,
+}
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct Stats
 {
+    pub team:            Option<String>,
     pub wins:            u64,
     pub movement_locked: bool,
     pub kills:           u64,
@@ -62,6 +69,11 @@ pub struct Stats
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State
 {
+    /// Connected non-participants in admission order.
+    pub spectators:   Vec<Entity>,
+    /// Stable names for every connected entity, including spectators.
+    pub names:        BTreeMap<Entity, String>,
+    pub teams:        BTreeMap<String, TeamStats>,
     pub round:        u64,
     pub intermission: bool,
     pub phase:        String,
@@ -79,6 +91,7 @@ pub struct State
 #[derive(Default)]
 struct Member
 {
+    spawn:  Option<(f32, f32)>,
     player: Player,
     stats:  Stats,
     labels: BTreeMap<String, String>,
@@ -103,35 +116,54 @@ struct Job
 /// Deterministic clock for a single match. Server installation drives this automatically.
 pub struct Game
 {
-    graph:       Arc<Blueprint>,
-    state:       State,
-    players:     BTreeMap<Entity, Member>,
-    last_killer: Option<Entity>,
-    jobs:        VecDeque<Job>,
-    now:         Duration,
-    next_second: Duration,
-    messages:    Vec<String>,
-    serial:      u64,
-    departing:   Option<(Entity, Member)>,
+    roster:        Vec<Entity>,
+    winning_teams: Vec<String>,
+    graph:         Arc<Blueprint>,
+    state:         State,
+    players:       BTreeMap<Entity, Member>,
+    last_killer:   Option<Entity>,
+    jobs:          VecDeque<Job>,
+    now:           Duration,
+    next_second:   Duration,
+    messages:      Vec<String>,
+    serial:        u64,
+    departing:     Option<(Entity, Member)>,
 }
 impl Blueprint
 {
     pub fn start(self) -> Game
     {
+        Game::new(Arc::new(self))
+    }
+}
+impl Game
+{
+    fn new(graph: Arc<Blueprint>) -> Self
+    {
         let state = State {
+            names:        BTreeMap::new(),
+            spectators:   vec![],
+            teams:        graph
+                .rules
+                .teams
+                .iter()
+                .map(|t| (t.name.clone(), TeamStats::default()))
+                .collect(),
             round:        1,
             intermission: false,
-            phase:        self.rules.waiting.clone(),
+            phase:        graph.rules.waiting.clone(),
             remaining:    0,
             round_time:   0,
             days:         1,
             winner:       String::new(),
             winners:      Vec::new(),
             finished:     false,
-            variables:    self.vars.clone(),
+            variables:    graph.vars.clone(),
         };
         Game {
-            graph: Arc::new(self),
+            winning_teams: vec![],
+            graph,
+            roster: vec![],
             state,
             players: BTreeMap::new(),
             last_killer: None,
@@ -143,9 +175,6 @@ impl Blueprint
             departing: None,
         }
     }
-}
-impl Game
-{
     pub fn state(&self) -> &State
     {
         &self.state
@@ -214,6 +243,15 @@ impl Game
         {
             self.state.remaining = 0;
         }
+        if self.state.finished
+        {
+            self.state.remaining = self.graph.rules.restart;
+            self.next_second = self.now + Duration::from_secs(1);
+            for p in self.players.values_mut()
+            {
+                p.stats.movement_locked = false;
+            }
+        }
         self.emit("state", None, None)
     }
     fn lobby(&mut self) -> io::Result<()>
@@ -247,6 +285,7 @@ impl Game
         }
         if self.state.remaining == 0
         {
+            self.place_teams();
             self.transition(&r.playing)?;
             self.emit("start", None, None)?;
             self.emit("roundStart", None, None)?;
@@ -258,10 +297,55 @@ impl Game
         }
         Ok(())
     }
+    fn assign_team(&self) -> Member
+    {
+        let mut member = Member::default();
+        if let Some(team) = self.graph.rules.teams.iter().min_by_key(|t| {
+            self.players
+                .values()
+                .filter(|p| p.stats.team.as_ref() == Some(&t.name))
+                .count()
+        })
+        {
+            member.stats.team = Some(team.name.clone());
+            member.spawn = team.spawns.iter().copied().min_by_key(|pt| {
+                self.players
+                    .values()
+                    .filter(|p| p.stats.team == member.stats.team && p.spawn == Some(*pt))
+                    .count()
+            });
+        }
+        member
+    }
+    fn place_teams(&mut self)
+    {
+        for p in self.players.values_mut()
+        {
+            if p.spawn.is_some()
+            {
+                p.player.position = p.spawn;
+            }
+        }
+    }
+    fn select_teams(&mut self, names: Vec<String>)
+    {
+        self.state.winner = names.join(", ");
+        self.state.winners = self
+            .players
+            .iter()
+            .filter(|(_, p)| p.stats.team.as_ref().is_some_and(|t| names.contains(t)))
+            .map(|(&id, _)| id)
+            .collect();
+        self.winning_teams = names;
+    }
     fn end_round(&mut self) -> io::Result<()>
     {
         let graph = Arc::clone(&self.graph);
         self.jobs.clear();
+        for name in &self.winning_teams
+        {
+            self.state.teams.get_mut(name).unwrap().wins += 1;
+        }
         for id in &self.state.winners
         {
             if let Some(p) = self.players.get_mut(id)
@@ -273,7 +357,19 @@ impl Game
         self.emit("roundEnd", winner, None)?;
         if self.state.round >= graph.rules.rounds
         {
-            if graph.rules.rounds > 1
+            if !self.state.teams.is_empty()
+            {
+                let best = self.state.teams.values().map(|t| t.wins).max().unwrap_or(0);
+                self.select_teams(
+                    self.state
+                        .teams
+                        .iter()
+                        .filter(|(_, t)| best > 0 && t.wins == best)
+                        .map(|(name, _)| name.clone())
+                        .collect(),
+                );
+            }
+            else if graph.rules.rounds > 1
             {
                 let best = self
                     .players
@@ -309,6 +405,7 @@ impl Game
         self.state.intermission = false;
         self.state.round += 1;
         self.state.round_time = 0;
+        self.winning_teams.clear();
         self.state.winners.clear();
         self.state.winner.clear();
         self.last_killer = None;
@@ -318,12 +415,25 @@ impl Game
             p.stats.movement_locked = false;
             p.zones.clear();
         }
+        self.place_teams();
         self.transition(&graph.rules.playing)?;
         self.emit("roundStart", None, None)
     }
 
-    fn survivor(&mut self, before: usize) -> io::Result<()>
+    fn teams_alive(&self) -> usize
     {
+        self.alive()
+            .filter_map(|id| self.players[&id].stats.team.as_ref())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    }
+    fn survivor(&mut self, before: usize, teams_before: usize) -> io::Result<()>
+    {
+        if self.active() && teams_before > 1 && self.teams_alive() == 1
+        {
+            let last = self.alive().next();
+            self.emit("teamSurvivor", last, None)?;
+        }
         if self.active() && before > 1 && self.alive().count() == 1
         {
             let last = self.alive().next();
@@ -333,11 +443,28 @@ impl Game
     }
     fn damage(&mut self, id: Entity, hit: Damage) -> io::Result<()>
     {
+        if let Some(attacker) = hit.attacker.filter(|&a| a != id)
+        {
+            if let (Some(a), Some(b)) = (self.players.get(&attacker), self.players.get(&id))
+            {
+                if a.stats.team.is_some() && a.stats.team == b.stats.team
+                {
+                    return Ok(());
+                }
+            }
+        }
+        if hit
+            .attacker
+            .is_some_and(|id| self.state.spectators.contains(&id))
+        {
+            return Ok(());
+        }
         if !self.active() || hit.amount <= 0
         {
             return Ok(());
         }
         let before = self.alive().count();
+        let teams_before = self.teams_alive();
         let Some(m) = self.players.get_mut(&id)
         else
         {
@@ -364,7 +491,7 @@ impl Game
             }
         }
         self.emit("death", Some(id), Some(id))?;
-        self.survivor(before)
+        self.survivor(before, teams_before)
     }
     fn value(&self, k: &str, id: Option<Entity>) -> Option<String>
     {
@@ -377,8 +504,14 @@ impl Game
             })
         });
         let s = &self.state;
+        let team = p.and_then(|m| m.stats.team.as_ref());
+        let totals = team.and_then(|t| s.teams.get(t));
         Some(match k
         {
+            "team" => team.cloned().unwrap_or_default(),
+            "teamScore" => totals.map_or(0, |t| t.score).to_string(),
+            "teamWins" => totals.map_or(0, |t| t.wins).to_string(),
+            "teamsAlive" => self.teams_alive().to_string(),
             "player" => p.map(|m| m.player.name.clone()).unwrap_or_default(),
             "kills" => p.map_or(0, |m| m.stats.kills).to_string(),
             "score" => p.map_or(0, |m| m.stats.score).to_string(),
@@ -580,7 +713,38 @@ impl Game
             "setGameState" => self.transition(a["state"].raw())?,
             "declareWinner" =>
             {
-                self.state.winners = self.targets(a, ctx);
+                let targets = self.targets(a, ctx);
+                if !self.state.teams.is_empty()
+                {
+                    let names = if a["target"].raw() == "leader"
+                    {
+                        let best = self
+                            .state
+                            .teams
+                            .values()
+                            .map(|t| t.score)
+                            .max()
+                            .unwrap_or(0);
+                        self.state
+                            .teams
+                            .iter()
+                            .filter(|(_, t)| t.score == best)
+                            .map(|(name, _)| name.clone())
+                            .collect()
+                    }
+                    else
+                    {
+                        targets
+                            .iter()
+                            .filter_map(|id| self.players[id].stats.team.clone())
+                            .collect::<std::collections::BTreeSet<_>>()
+                            .into_iter()
+                            .collect()
+                    };
+                    self.select_teams(names);
+                    return Ok(());
+                }
+                self.state.winners = targets;
                 self.state.winner = self
                     .state
                     .winners
@@ -610,7 +774,14 @@ impl Game
                                 },
                             },
                         )?,
-                        "revivePlayer" => p.player.health = p.player.max_health,
+                        "revivePlayer" =>
+                        {
+                            if p.player.health == 0 && p.spawn.is_some()
+                            {
+                                p.player.position = p.spawn;
+                            }
+                            p.player.health = p.player.max_health;
+                        }
                         "healPlayer" =>
                         {
                             if p.player.health > 0
@@ -650,7 +821,14 @@ impl Game
                             p.player.position = Some((x, y));
                             p.zones.clear();
                         }
-                        "addScore" => p.stats.score += amount,
+                        "addScore" =>
+                        {
+                            p.stats.score += amount;
+                            if let Some(name) = &p.stats.team
+                            {
+                                self.state.teams.get_mut(name).unwrap().score += amount;
+                            }
+                        }
                         "giveItem" | "removeItem" =>
                         {
                             let v = p.stats.items.entry(a["item"].as_string()).or_default();
@@ -748,13 +926,101 @@ impl Game
         }
         Ok(())
     }
+    // Take the whole connection batch before evaluating fastDelay, including zero.
+    fn admit(&mut self, reg: &mut Registry, reset: bool) -> io::Result<()>
+    {
+        if self.active() || self.state.intermission || self.state.finished
+        {
+            return Ok(());
+        }
+        let slots = self.graph.rules.max.saturating_sub(self.players.len());
+        let count = slots.min(self.state.spectators.len());
+        let joining: Vec<_> = self.state.spectators.drain(..count).collect();
+        for &id in &joining
+        {
+            let mut member = self.assign_team();
+            let mut input = reg.get_untracked::<Player>(id).clone();
+            input.max_health = input.max_health.max(1);
+            input.health = if reset
+            {
+                input.max_health
+            }
+            else
+            {
+                input.health.clamp(0, input.max_health)
+            };
+            input.name = self.state.names[&id].clone();
+            input.position = member.spawn.or(input.position);
+            member.player = input;
+            self.players.insert(id, member);
+            self.roster.push(id);
+        }
+        for id in joining
+        {
+            self.emit("join", Some(id), None)?;
+            self.run()?;
+        }
+        Ok(())
+    }
+
+    fn restart(&mut self, reg: &mut Registry) -> io::Result<()>
+    {
+        // Waiting spectators go first, then rotate the previous roster in admission order.
+        let mut next = Self::new(Arc::clone(&self.graph));
+        next.serial = self.serial;
+        next.state.names = std::mem::take(&mut self.state.names);
+        next.state.spectators = std::mem::take(&mut self.state.spectators);
+        next.state.spectators.append(&mut self.roster);
+        for &id in &next.state.spectators
+        {
+            reg.remove::<Stats>(id);
+            reg.remove::<Damage>(id);
+            let player = reg.get::<Player>(id);
+            player.health = player.max_health.max(1);
+        }
+        *self = next;
+        // Publish waiting for one poll, even when the new lobby is already full.
+        self.admit(reg, true)
+    }
+
     fn sync(&mut self, reg: &mut Registry) -> io::Result<()>
     {
         let mut ids = reg.entities_with::<Player>();
         ids.sort_unstable();
-        if ids.len() > self.graph.rules.max
+        self.state
+            .names
+            .retain(|id, _| ids.binary_search(id).is_ok());
+        self.state
+            .spectators
+            .retain(|id| ids.binary_search(id).is_ok());
+        self.roster.retain(|id| ids.binary_search(id).is_ok());
+        for &id in &ids
         {
-            return Err(invalid("player capacity exceeded"));
+            let name = &mut reg.get_untracked_mut::<Player>(id).name;
+            if !self.state.names.contains_key(&id)
+            {
+                self.serial += 1;
+                self.state.spectators.push(id);
+                self.state.names.insert(
+                    id,
+                    if name.is_empty()
+                    {
+                        format!("J{}", self.serial)
+                    }
+                    else
+                    {
+                        name.clone()
+                    },
+                );
+            }
+            if name.is_empty()
+            {
+                name.clone_from(&self.state.names[&id]);
+            }
+            else if name != &self.state.names[&id]
+            {
+                self.state.names.insert(id, name.clone());
+            }
         }
         let gone: Vec<_> = self
             .players
@@ -762,20 +1028,43 @@ impl Game
             .filter(|id| ids.binary_search(id).is_err())
             .copied()
             .collect();
-        // Import positions before any event can teleport another participant this frame.
-        for id in &ids
+        // Import all ECS values before a join or leave branch can modify another player.
+        let mut hits = Vec::new();
+        for &id in &ids
         {
-            if let Some(p) = self.players.get_mut(id)
+            let mut hit = reg.remove::<Damage>(id);
+            if let Some(p) = self.players.get_mut(&id)
             {
-                if !p.stats.movement_locked
+                let mut input = reg.get_untracked::<Player>(id).clone();
+                input.max_health = input.max_health.max(1);
+                input.health = input.health.clamp(0, input.max_health);
+                if input.health == 0 && p.player.health > 0
                 {
-                    p.player.position = reg.get_untracked::<Player>(*id).position;
+                    hit = Some(Damage {
+                        attacker: hit.and_then(|h| h.attacker),
+                        amount:   i32::MAX,
+                    });
+                    input.health = p.player.health;
                 }
+                else if p.player.health == 0
+                {
+                    input.health = 0;
+                }
+                if p.stats.movement_locked
+                {
+                    input.position = p.player.position;
+                }
+                p.player = input;
+            }
+            if let Some(damage) = hit
+            {
+                hits.push((id, damage));
             }
         }
         for id in gone
         {
             let before = self.alive().count();
+            let teams_before = self.teams_alive();
             self.departing = self.players.remove(&id).map(|m| (id, m));
             reg.remove::<Stats>(id);
             if self.state.phase == self.graph.rules.finished
@@ -784,73 +1073,20 @@ impl Game
                 continue;
             }
             self.emit("leave", Some(id), None)?;
-            self.survivor(before)?;
-            self.lobby()?;
+            self.survivor(before, teams_before)?;
             self.run()?;
             self.departing = None;
         }
-        for id in ids
+        self.admit(reg, false)?;
+        for &id in &self.state.spectators
         {
-            let mut input = reg.get_untracked::<Player>(id).clone();
-            input.max_health = input.max_health.max(1);
-            input.health = input.health.clamp(0, input.max_health);
-            let hit = if reg.has::<Damage>(id)
-            {
-                reg.remove::<Damage>(id)
-            }
-            else
-            {
-                None
-            };
-            if let Some(p) = self.players.get_mut(&id)
-            {
-                let lethal = input.health == 0 && p.player.health > 0;
-                if lethal || p.player.health == 0
-                {
-                    input.health = p.player.health;
-                }
-                input.position = p.player.position;
-                p.player = input;
-                if lethal
-                {
-                    self.damage(
-                        id,
-                        Damage {
-                            attacker: hit.and_then(|h| h.attacker),
-                            amount:   i32::MAX,
-                        },
-                    )?;
-                }
-                else if let Some(hit) = hit
-                {
-                    self.damage(id, hit)?;
-                }
-            }
-            else
-            {
-                self.serial += 1;
-                if input.name.is_empty()
-                {
-                    input.name = format!("J{}", self.serial);
-                }
-                self.players.insert(
-                    id,
-                    Member {
-                        player: input,
-                        ..Member::default()
-                    },
-                );
-                if self.state.phase == self.graph.rules.finished
-                {
-                    continue;
-                }
-                self.emit("join", Some(id), None)?;
-                self.lobby()?;
-                if let Some(hit) = hit
-                {
-                    self.damage(id, hit)?;
-                }
-            }
+            reg.remove::<Stats>(id);
+        }
+        self.lobby()?;
+        self.run()?;
+        for (id, hit) in hits
+        {
+            self.damage(id, hit)?;
             self.run()?;
         }
         Ok(())
@@ -919,8 +1155,20 @@ impl Game
         }
         loop
         {
-            if self.state.phase == self.graph.rules.finished
+            if self.state.finished
             {
+                if end >= self.next_second
+                {
+                    let ticks = 1 + (end - self.next_second).as_secs();
+                    if ticks >= self.state.remaining
+                    {
+                        self.restart(reg)?;
+                        break;
+                    }
+                    self.state.remaining -= ticks;
+                    self.next_second += Duration::from_secs(ticks);
+                }
+                self.now = end;
                 break;
             }
             if self.now >= self.next_second

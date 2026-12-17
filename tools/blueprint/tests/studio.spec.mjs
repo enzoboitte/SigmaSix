@@ -87,3 +87,46 @@ test('manches et points de téléportation dans le YAML', async ({ page: p }) =>
     /rounds: 3[\s\S]*mode: radius[\s\S]*x: -125[\s\S]*radius: 30/,
   );
 });
+
+test('éditer les équipes et leurs départs, simuler un 2 contre 2', async ({ page: p }) => {
+  await p.getByText('Arène 2 contre 2', { exact: true }).click();
+  await p.getByLabel('Rouge X 1').fill('135');
+  await p.getByLabel('Nom de l’équipe 1').fill('Corail');
+  await p.getByText('Simuler', { exact: true }).click();
+  const load = p.getByText('Charger la partie');
+  if (await load.isVisible()) await load.click();
+  const add = p.getByText('+ Joueur', { exact: false });
+  for (let i = 0; i < 4; i++) await add.click();
+  await expect(p.locator('.sim-panel')).toContainText('135, 150');
+  const kill = p.getByText('Éliminer', { exact: true });
+  await expect(kill.nth(2)).toBeDisabled();
+  await kill.nth(1).click();
+  await kill.nth(3).click();
+  await expect(p.locator('.sim-panel')).toContainText('Victoire de Corail');
+});
+
+test('activer les équipes sur Battle royale et exporter les points', async ({ page: p }) => {
+  await p.getByText('Activer les équipes').click();
+  await p.getByText('+ Point de départ').first().click();
+  await p.getByLabel('Rouge Y 2').fill('275');
+  await p.locator('.tabs').getByText('YAML').click();
+  await expect(p.locator('textarea')).toHaveValue(/event: teamSurvivor/);
+  await expect(p.locator('textarea')).toHaveValue(/y: 275/);
+});
+
+test('relance configurée et arrivée tardive', async ({ page: p }) => {
+  await p.getByLabel('Relance après la fin (s)').fill('5');
+  await p.locator('.tabs').getByText('YAML').click();
+  await expect(p.locator('textarea')).toHaveValue(/restart: 5/);
+  await p.getByText('Simuler', { exact: true }).click();
+  const load = p.getByText('Charger la partie');
+  if (await load.isVisible()) await load.click();
+  await p.getByText('+ Joueur', { exact: false }).click({ clickCount: 2 });
+  await p.getByText('+30 s', { exact: true }).click();
+  await p.getByText('+ Spectateur', { exact: false }).click();
+  await expect(p.locator('.sim-panel')).toContainText('J3 · Spectateur');
+  await p.getByText('Éliminer', { exact: true }).last().click();
+  await expect(p.locator('.sim-panel')).toContainText('Retour au salon dans 5 s');
+  await p.getByText('+5 s', { exact: true }).click();
+  await expect(p.locator('.sim-panel')).toContainText('3/8 participants · 0 spectateurs');
+});

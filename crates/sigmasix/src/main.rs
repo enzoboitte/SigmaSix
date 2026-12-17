@@ -24,7 +24,7 @@ use sigma_ecs::{Entity, Registry, NULL_ENTITY};
 use sigma_ui::Screen;
 
 use crate::components::{
-    Collider, Dead, Enemy, FogOfWar, Inventory, Magazine, MatchResult, MinimapMarker, Player, Projectile,
+    Collider, Dead, Enemy, FogOfWar, Inventory, Magazine, MatchInfo, MatchPlayer, MinimapMarker, Player, Projectile,
     ShaderComponent,
     Sprite, Tag, Transform2D, Wall, Weapon,
 };
@@ -47,8 +47,8 @@ use crate::ecs::systems::projectile::ProjectileSystem;
 use crate::ecs::systems::projectile_hit::ProjectileHitSystem;
 use crate::ecs::systems::render::RenderSystem;
 use crate::ecs::systems::wall_shadow::WallShadowSystem;
-use crate::ecs::systems::match_result::MatchResultSystem;
-use crate::menu::{Choice, Menu, PauseMenu, ResultScreen};
+use crate::ecs::systems::match_state::MatchSystem;
+use crate::menu::{Choice, MatchScreens, Menu, PauseMenu, View};
 use crate::net::{Client, EcsAdapter, Local, NetBackend, Role, Server, DEFAULT_PORT};
 use crate::prefabs::{make_camera, make_enemy, make_player, make_wall};
 use crate::render::layers;
@@ -98,7 +98,7 @@ fn draw_frame(
     camera: &Rc<RefCell<SceneCamera>>,
     s: &Systems,
     pause: &mut PauseMenu,
-    result: &mut ResultScreen,
+    screens: &mut MatchScreens,
     map: &RefCell<Screen>,
     cfg: &SigmaConfig,
 ) -> Option<End>
@@ -112,6 +112,14 @@ fn draw_frame(
             b: 40,
             a: 255,
         });
+    }
+
+    // The waiting room has no scene.
+    if screens.view == View::Lobby
+    {
+        let end = screens.draw();
+        unsafe { ffi::EndDrawing() };
+        return end;
     }
 
     let mut map = map.borrow_mut();
@@ -136,7 +144,7 @@ fn draw_frame(
     for sys in each(&s.shaders_top)
     { sys.borrow_mut().draw(reg); }
 
-    let end = result.draw().or(pause.draw().then_some(End::Menu));
+    let end = screens.draw().or(pause.draw().then_some(End::Menu));
 
     unsafe {
         if cfg.debug.show_fps
@@ -153,7 +161,7 @@ fn update_loop<B: NetBackend>(
     camera: &Rc<RefCell<SceneCamera>>,
     cam: Entity,
     pause: &mut PauseMenu,
-    result: &mut ResultScreen,
+    screens: &mut MatchScreens,
     map: &RefCell<Screen>,
     cfg: &SigmaConfig,
     step: f32,
@@ -168,8 +176,8 @@ fn update_loop<B: NetBackend>(
     // Input
     if net.renders()
     {
-        // The result screen replaces the pause menu once the match is over.
-        if result.input(reg)
+        // The waiting room and the result screen replace the pause menu.
+        if matches!(screens.input(reg), View::Lobby | View::Result)
         { pause.open = false; }
         else
         { pause.input(); }
@@ -216,17 +224,16 @@ fn update_loop<B: NetBackend>(
     }
 
     // Draw
-    draw_frame(reg, camera, s, pause, result, map, cfg)
+    draw_frame(reg, camera, s, pause, screens, map, cfg)
 }
 
 /// How a game ended.
 #[derive(PartialEq)]
 enum End
 {
-    /// Pause menu "Quit", result screen "Main menu", lost connection: back to the main menu.
+    /// Pause menu "Quit", waiting room "Quit", result screen "Main menu", lost connection:
+    /// back to the main menu.
     Menu,
-    /// Result screen "Replay": the same game mode starts again.
-    Replay,
     /// Window closed.
     Exit,
 }
@@ -252,8 +259,8 @@ fn main()
             {
                 let end = match menu.run()
                 {
-                    Choice::Campaign => play_again(|| Local, cfg),
-                    Choice::Join(endpoint) => play_again(|| Client::new(endpoint), cfg),
+                    Choice::Campaign => play(Local, cfg),
+                    Choice::Join(endpoint) => play(Client::new(endpoint), cfg),
                     Choice::Quit => break,
                 };
                 if end == End::Exit
@@ -289,7 +296,7 @@ fn main()
             let endpoint = nbnetv2::Endpoint::from_ipv4(ip, port(2)).expect("invalid IPv4 address");
             open_window(cfg, true);
             menu::load_settings();
-            play_again(|| Client::new(endpoint), cfg);
+            play(Client::new(endpoint), cfg);
         }
         Some(other) =>
         {
@@ -332,17 +339,6 @@ fn open_window(cfg: &SigmaConfig, renders: bool)
     load_styles();
 }
 
-/// Plays, and plays again with a new backend as long as the player picks "Replay".
-fn play_again<B: NetBackend>(backend: impl Fn() -> B, cfg: &SigmaConfig) -> End
-{
-    loop
-    {
-        let end = play(backend(), cfg);
-        if end != End::Replay
-        { return end; }
-    }
-}
-
 fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
 {
     let mut net = EcsAdapter::new(backend);
@@ -353,7 +349,7 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
     else
     { "QUITTER LE SERVEUR" });
 
-    let mut result = ResultScreen::new();
+    let mut screens = MatchScreens::new();
 
     let map = Rc::new(RefCell::new(Screen::new("assets/ui/combat_map.yml")));
 
@@ -376,7 +372,8 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
         .replicate::<Weapon>()
         .replicate::<Inventory>()
         .replicate::<MinimapMarker>()
-        .replicate::<MatchResult>()
+        .replicate::<MatchInfo>()
+        .replicate::<MatchPlayer>()
         .spawn_player(|r, peer| make_player(r, 400.0 + 40.0 * peer as f32, 300.0))
         .camera(camera.clone());
 
@@ -422,7 +419,7 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
         (Simulation, player_control),
         (
             Simulation,
-            Rc::new(RefCell::new(MatchResultSystem)),
+            Rc::new(RefCell::new(MatchSystem::default())),
         ),
         (
             Simulation,
@@ -497,7 +494,7 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
             &camera,
             cam,
             &mut pause,
-            &mut result,
+            &mut screens,
             &map,
             cfg,
             step,
@@ -513,7 +510,7 @@ fn play<B: NetBackend>(backend: B, cfg: &SigmaConfig) -> End
     // Free GPU resources (shaders, UI textures) while the GL context is alive.
     drop(s);
     drop(pause);
-    drop(result);
+    drop(screens);
     drop(map);
     end
 }

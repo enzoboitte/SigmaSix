@@ -24,7 +24,15 @@ Relier **Événement → Élimination** à **Condition → Tous les N kills** et
 
 Dans UI Editor, placer des éléments **Label** avec des **Id** uniques, puis exporter l’écran. Dans **Partie → Écran UI Editor**, importer son YAML. Ajouter une action **Afficher un texte UI**, choisir le Label, le destinataire et le message, par exemple `{player} · {score} pts · {state}`. Un message vide reprend le texte du Label. Les valeurs sont recalculées pour chaque destinataire. **Masquer un texte UI** retire le texte.
 
-L’import depuis UI Editor intègre le YAML de l’écran dans `ui.source` (256 Kio maximum). À chaque connexion, le serveur envoie cet écran avant les textes. Le client conserve la mise en page en mémoire pour la session. Il applique les positions, ancrages et styles de texte sans charger d’images, de polices ou d’actions distantes. Pour un ancien Blueprint, réimporter l’écran puis exporter de nouveau, ou placer son fichier à côté des règles ou dans `assets/ui/` sur le serveur. Le nom `hud.yml` reste réservé au HUD local de SigmaSix.
+L’import depuis UI Editor intègre le YAML de l’écran dans `ui.source` (256 Kio maximum). Le serveur envoie cet écran au participant avant ses premiers textes. Le client conserve la mise en page en mémoire pour la session. Il applique les positions, ancrages et styles de texte sans charger d’images, de polices ou d’actions distantes. Pour un ancien Blueprint, réimporter l’écran puis exporter de nouveau, ou placer son fichier à côté des règles ou dans `assets/ui/` sur le serveur. Le nom `hud.yml` reste réservé au HUD local de SigmaSix.
+
+## Spectateurs et relance
+
+Dans **Partie → Salon**, régler **Relance après la fin (s)** entre 1 et 9 999 secondes. Les anciens YAML sans `rules.restart` utilisent 10 secondes.
+
+Le serveur accepte 16 connexions en tout. Le maximum de joueurs fixe le nombre de participants. Les arrivées du même tick que le lancement sont prises en compte avant le départ, dans la limite des places disponibles. Une fois la partie lancée, les nouveaux connectés restent spectateurs jusqu’à la relance, y compris entre deux manches.
+
+Dans **Simuler**, utiliser **+ Spectateur** puis avancer le temps après la victoire. Le salon réapparaît avec les scores remis à zéro. Les spectateurs prennent les premières places et les joueurs en surnombre attendent leur tour.
 
 ## Manches et placement
 
@@ -39,6 +47,17 @@ Exemple de branche pour préparer chaque départ avec la cible **Tous**
 La téléportation utilise un point précis, un tirage parmi 1 à 64 points ou un tirage uniforme dans un disque autour d’un des points. Le tirage se fait par joueur. Utiliser les coordonnées du monde et choisir des zones dégagées. Plusieurs joueurs peuvent tomber sur le même point. Le blocage des déplacements laisse libres la visée et le tir.
 
 Importer [arena.yml](../../crates/sigma_blueprint/tests/fixtures/arena.yml) pour essayer une partie à deux joueurs en trois manches.
+
+## Équipes
+
+Choisir **Arène 2 contre 2** pour essayer [le modèle en trois manches](src/examples/teams.yml). Ajouter quatre joueurs dans **Simuler**. J1 et J3 rejoignent Rouge, J2 et J4 rejoignent Bleu. Avec J1, éliminer J2 puis J4 pour donner la manche à Rouge. Chaque élimination rapporte un point et chaque palier de trois éliminations individuelles rapporte dix points supplémentaires.
+
+Dans **Partie → Équipes**, activer le mode, nommer les équipes et saisir leurs points de départ en coordonnées du monde. Le serveur choisit l’équipe la moins nombreuse puis le point le moins utilisé. En cas d’égalité, l’ordre du YAML départage les choix. Les joueurs gardent leur équipe et leur point à chaque manche et réapparition. Un départ libère la place. Les scores et victoires restent acquis. Les tirs entre coéquipiers sont ignorés.
+
+- **Ajouter du score** crédite le joueur et son équipe pour chaque cible. Utiliser **Joueur actif** pour compter une seule fois.
+- **Dernière équipe en vie → Déclarer vainqueur → Fin** attribue la manche à tous ses membres, éliminés compris. Lors du changement de mode, l’éditeur adapte le déclencheur de survie si l’autre déclencheur est absent.
+- Pour une victoire aux points, tester **Score de l’équipe**, puis utiliser **Déclarer vainqueur** avec la cible **Équipe en tête aux points**. Les équipes à égalité partagent la victoire.
+- Les textes acceptent `{team}`, `{teamScore}`, `{teamWins}` et `{teamsAlive}`. Les trois compteurs sont disponibles comme conditions. Les points et les victoires se cumulent sur toute la partie.
 
 ## Vérification
 

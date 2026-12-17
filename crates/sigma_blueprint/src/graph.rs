@@ -11,8 +11,16 @@ pub(crate) fn invalid(s: impl ToString) -> io::Error
 }
 
 #[derive(Debug)]
+pub struct Team
+{
+    pub name:   String,
+    pub spawns: Vec<(f32, f32)>,
+}
+#[derive(Debug)]
 pub struct Rules
 {
+    pub teams:        Vec<Team>,
+    pub restart:      u64,
     pub rounds:       u64,
     pub intermission: u64,
     pub duration:     u64,
@@ -107,6 +115,10 @@ const METRICS: &[&str] = &[
     "round",
     "rounds",
     "wins",
+    "team",
+    "teamScore",
+    "teamWins",
+    "teamsAlive",
 ];
 
 impl Blueprint
@@ -154,7 +166,48 @@ impl Blueprint
         {
             return Err(invalid("expected four distinct states under rules"));
         }
+        let mut teams = Vec::<Team>::new();
+        if r.has("teams")
+        {
+            let entries = list(r, "teams", max as usize)?;
+            if entries.len() == 1
+            {
+                return Err(invalid("at least two teams required"));
+            }
+            for entry in entries
+            {
+                let name = text(entry, "name")?.trim().to_owned();
+                if name.len() > 64 || teams.iter().any(|t| t.name == name)
+                {
+                    return Err(invalid("invalid or duplicate team name"));
+                }
+                let mut spawns = vec![];
+                for point in list(entry, "spawns", 64)?
+                {
+                    let (x, y) = (number(point, "x")?, number(point, "y")?);
+                    if x.abs() > 1e7 || y.abs() > 1e7
+                    {
+                        return Err(invalid("invalid team spawn"));
+                    }
+                    spawns.push((x as f32, y as f32));
+                }
+                if spawns.is_empty()
+                {
+                    return Err(invalid("team needs a spawn point"));
+                }
+                teams.push(Team { name, spawns });
+            }
+        }
         let rules = Rules {
+            restart: if r.has("restart")
+            {
+                int(r, "restart", 1, 9999)?
+            }
+            else
+            {
+                10
+            },
+            teams,
             rounds: if r.has("rounds")
             {
                 int(r, "rounds", 1, 999)?
@@ -271,7 +324,7 @@ impl Blueprint
                         Ok(())
                     }
                     ev @ ("join" | "leave" | "countdown" | "kill" | "death" | "survivor"
-                    | "tick" | "state" | "roundStart" | "roundEnd") =>
+                    | "teamSurvivor" | "tick" | "state" | "roundStart" | "roundEnd") =>
                     {
                         bp.events.entry(ev.into()).or_default().push(i);
                         Ok(())
@@ -352,7 +405,7 @@ impl Blueprint
             {
                 text(c, "state")?;
             }
-            "round" | "rounds" | "wins" => (),
+            "round" | "rounds" | "wins" | "teamScore" | "teamWins" | "teamsAlive" => (),
             k if METRICS[..8].contains(&k) => (),
             k => return Err(invalid(format!("unknown metric {k}"))),
         }

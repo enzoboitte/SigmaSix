@@ -41,9 +41,10 @@ fn countdown_and_capacity()
     step(&mut g, &mut r, 1);
     assert!(g.active());
     assert_eq!(g.messages(), ["En jeu · 7 joueurs"]);
-    add(&mut r);
-    add(&mut r);
-    assert!(g.update(&mut r, Duration::ZERO).is_err());
+    let late = [add(&mut r), add(&mut r)];
+    step(&mut g, &mut r, 0);
+    assert_eq!(g.state().spectators, late);
+    assert_eq!(r.entities_with::<Stats>().len(), 7);
 }
 #[test]
 fn battle_royale()
@@ -307,4 +308,268 @@ fn arena_rounds_and_placement()
     );
     step(&mut g, &mut r, 3000);
     assert!(g.state().intermission);
+}
+
+const TEAMS: &str = include_str!("../../../tools/blueprint/src/examples/teams.yml");
+
+#[test]
+fn team_rounds_friendly_fire_and_score()
+{
+    let (mut g, mut r, ids) = game(TEAMS, 4);
+    let [a, b, c, d] = ids[..]
+    else
+    {
+        unreachable!()
+    };
+    assert_eq!(g.state().teams.len(), 2);
+    for (id, name, pos) in [
+        (a, "Rouge", (100., 150.)),
+        (b, "Bleu", (500., 300.)),
+        (c, "Rouge", (100., 230.)),
+        (d, "Bleu", (500., 220.)),
+    ]
+    {
+        assert_eq!(r.get_untracked::<Stats>(id).team.as_deref(), Some(name));
+        assert_eq!(r.get_untracked::<Player>(id).position, Some(pos));
+    }
+    for round in 1..=3
+    {
+        step(&mut g, &mut r, 2000);
+        assert_eq!(g.state().round, round);
+        assert_eq!(r.get_untracked::<Player>(a).position, Some((100., 150.)));
+        r.add(
+            c,
+            Damage {
+                attacker: Some(a),
+                amount:   100,
+            },
+        );
+        step(&mut g, &mut r, 0);
+        assert_eq!(r.get_untracked::<Player>(c).health, 100);
+        sigma_blueprint::hit(&mut r, c, a, 100);
+        sigma_blueprint::hit(&mut r, c, b, 25);
+        step(&mut g, &mut r, 0);
+        assert_eq!(r.get_untracked::<Player>(c).health, 75);
+        r.get::<Player>(a).position = Some((999., 999.));
+        let (killer, x, y) = if round == 3 { (b, a, c) } else { (a, b, d) };
+        for victim in [x, y]
+        {
+            sigma_blueprint::hit(&mut r, victim, killer, 100);
+            step(&mut g, &mut r, 0);
+        }
+        if round < 3
+        {
+            assert!(g.state().intermission);
+            assert_eq!(g.state().winners, [a, c]);
+            step(&mut g, &mut r, 2000);
+        }
+    }
+    assert!(g.state().finished);
+    assert_eq!(g.state().winner, "Rouge");
+    assert_eq!(g.state().winners, [a, c]);
+    assert_eq!(g.state().teams["Rouge"].wins, 2);
+    assert_eq!(g.state().teams["Rouge"].score, 14);
+    assert_eq!(
+        r.get_untracked::<Stats>(c).hud["score"],
+        "Rouge · 14 points"
+    );
+    assert_eq!(g.state().teams["Bleu"].score, 2);
+}
+
+#[test]
+fn team_replacement_and_validation()
+{
+    assert!(Blueprint::parse(&TEAMS.replace("name: Bleu", "name: Rouge")).is_err());
+    assert!(Blueprint::parse(&TEAMS.replace("x: 100", "x: invalid")).is_err());
+    let (mut g, mut r, ids) = game(TEAMS, 3);
+    r.destroy(ids[0]);
+    step(&mut g, &mut r, 0);
+    let replacement = add(&mut r);
+    step(&mut g, &mut r, 0);
+    assert_eq!(
+        r.get_untracked::<Stats>(replacement).team.as_deref(),
+        Some("Rouge")
+    );
+    assert_eq!(
+        r.get_untracked::<Player>(replacement).position,
+        Some((100., 150.))
+    );
+}
+
+#[test]
+fn team_winner_includes_eliminated_members_and_tied_leaders()
+{
+    let (mut g, mut r, ids) = game(TEAMS, 4);
+    let [a, b, c, d] = ids[..]
+    else
+    {
+        unreachable!()
+    };
+    for (attacker, victim) in [(b, c), (a, b), (a, d)]
+    {
+        sigma_blueprint::hit(&mut r, victim, attacker, 100);
+        step(&mut g, &mut r, 0);
+    }
+    assert_eq!(g.state().winners, [a, c]);
+    assert_eq!(r.get_untracked::<Stats>(c).wins, 1);
+    let tied = TEAMS.replace("rounds: 3", "rounds: 1").replace(
+        "type: declareWinner\n        target: actor",
+        "type: declareWinner\n        target: leader",
+    );
+    let (mut g, mut r, ids) = game(&tied, 4);
+    for id in [ids[1], ids[3]]
+    {
+        r.add(
+            id,
+            Damage {
+                attacker: None,
+                amount:   100,
+            },
+        );
+        step(&mut g, &mut r, 0);
+    }
+    assert_eq!(g.state().winner, "Bleu, Rouge");
+    assert_eq!(g.state().winners, ids);
+}
+
+const DUEL: &str = include_str!("fixtures/duel.yml");
+
+#[test]
+fn same_poll_admission_precedes_zero_delay_and_late_join_is_silent()
+{
+    let src = DUEL
+        .replace("max: 2", "max: 5")
+        .replace(
+            "nodes:",
+            r#"nodes:
+  - id: joined
+    type: event
+    event: join
+  - id: notice
+    type: action
+    actions:
+      - type: broadcastMessage
+        message: "joined {player}""#,
+        )
+        .replace("edges:", "edges:\n  - from: joined\n    to: notice");
+    let (mut g, mut r, ids) = game(&src, 3);
+    assert!(g.active());
+    assert_eq!(
+        g.messages(),
+        ["joined J1", "joined J2", "joined J3", "En jeu · 3 joueurs"]
+    );
+    assert_eq!(r.entities_with::<Stats>().len(), 3);
+    let late = add(&mut r);
+    r.get::<Player>(late).name = "Léa".into();
+    r.add(
+        ids[0],
+        Damage {
+            attacker: Some(late),
+            amount:   100,
+        },
+    );
+    step(&mut g, &mut r, 0);
+    assert_eq!(g.state().spectators, [late]);
+    assert_eq!(g.state().names[&late], "Léa");
+    assert_eq!(g.state().names[&ids[2]], "J3");
+    assert!(g.messages().is_empty());
+    assert!(!r.has::<Stats>(late));
+    assert_eq!(r.get_untracked::<Stats>(ids[0]).hud["status"], "J1 · 3");
+    assert_eq!(r.get_untracked::<Player>(ids[0]).health, 100);
+    r.destroy(late);
+    step(&mut g, &mut r, 0);
+    assert!(g.state().spectators.is_empty());
+    assert!(!g.state().names.contains_key(&late));
+}
+
+#[test]
+fn spectators_wait_across_rounds_and_rejoin_after_results()
+{
+    let src = include_str!("fixtures/arena.yml")
+        .replace("max: 2", "max: 6")
+        .replace("rounds: 3", "rounds: 2\n  restart: 3");
+    let (mut g, mut r, ids) = game(&src, 2);
+    let a = add(&mut r);
+    r.add(
+        ids[1],
+        Damage {
+            attacker: Some(ids[0]),
+            amount:   100,
+        },
+    );
+    step(&mut g, &mut r, 0);
+    assert!(g.state().intermission);
+    let b = add(&mut r);
+    step(&mut g, &mut r, 2000);
+    assert_eq!(g.state().round, 2);
+    assert_eq!(g.state().spectators, [a, b]);
+    assert_eq!(r.entities_with::<Stats>().len(), 2);
+    r.add(
+        ids[1],
+        Damage {
+            attacker: Some(ids[0]),
+            amount:   100,
+        },
+    );
+    step(&mut g, &mut r, 0);
+    assert!(g.state().finished);
+    assert_eq!(g.state().remaining, 3);
+    let c = add(&mut r);
+    step(&mut g, &mut r, 2999);
+    assert_eq!(g.state().remaining, 1);
+    assert_eq!(g.state().spectators, [a, b, c]);
+    assert_eq!(g.state().winners, [ids[0]]);
+    step(&mut g, &mut r, 1);
+    let state = g.state();
+    assert!(!state.finished && !state.intermission);
+    assert!(state.spectators.is_empty() && state.winners.is_empty() && state.winner.is_empty());
+    assert_eq!(
+        (
+            state.phase.as_str(),
+            state.round,
+            state.remaining,
+            state.round_time
+        ),
+        ("waiting", 1, 0, 0)
+    );
+    for id in state.names.keys()
+    {
+        assert_eq!(*r.get_untracked::<Stats>(*id), Stats::default());
+        assert_eq!(r.get_untracked::<Player>(*id).health, 100);
+    }
+    assert_eq!(state.names.len(), 5);
+    step(&mut g, &mut r, 0);
+    assert!(g.active());
+    assert_eq!(r.entities_with::<Stats>().len(), 5);
+}
+
+#[test]
+fn full_match_rotates_players_and_resets_teams_variables_and_names()
+{
+    let src = TEAMS
+        .replace("rounds: 3", "rounds: 1")
+        .replace("every: 3", "every: 1");
+    let (mut g, mut r, ids) = game(&src, 4);
+    let waiting = add(&mut r);
+    for id in [ids[1], ids[3]]
+    {
+        sigma_blueprint::hit(&mut r, id, ids[0], 100);
+        step(&mut g, &mut r, 0);
+    }
+    assert!(g.state().finished);
+    assert_eq!(g.state().remaining, 10);
+    assert_ne!(g.state().variables["bonus"], "0");
+    step(&mut g, &mut r, 10000);
+    assert_eq!(g.state().variables["bonus"], "0");
+    assert!(g
+        .state()
+        .teams
+        .values()
+        .all(|t| t.score == 0 && t.wins == 0));
+    assert_eq!(g.state().spectators, [ids[3]]);
+    assert!(!r.has::<Stats>(ids[3]));
+    assert_eq!(g.state().names[&waiting], "J5");
+    assert!(r.get_untracked::<Stats>(waiting).team.is_some());
+    assert_eq!(r.entities_with::<Stats>().len(), 4);
+    assert!(Blueprint::parse(&src.replace("rounds: 1", "restart: 0")).is_err());
 }

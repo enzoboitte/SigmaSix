@@ -8,7 +8,7 @@ use raylib::ffi::{self, Color, KeyboardKey};
 use sigma_ecs::{Entity, Registry};
 
 use crate::components::{
-    Inventory, LocalPlayer, Magazine, Player, Projectile, Rigidbody, Transform2D, Weapon,
+    Inventory, LocalPlayer, Magazine, MatchPlayer, Player, Projectile, Rigidbody, Transform2D, Weapon,
     WeaponState,
 };
 use crate::core::input;
@@ -135,6 +135,9 @@ impl System for PlayerControlSystem
 
             // Unarmed entities still move and aim, they just cannot fire.
             if !r.has::<Weapon>(e) || !r.has::<Magazine>(e) || !r.has::<WeaponState>(e)
+            { continue; }
+            // Spectators walk around but never shoot.
+            if r.try_get_untracked::<MatchPlayer>(e).is_some_and(|m| m.ghost)
             { continue; }
 
             // Untracked reads: `get` marks the component changed and would resend it.

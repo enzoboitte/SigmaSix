@@ -1,11 +1,13 @@
 import { useState, useCallback, useMemo } from 'react';
 import { useRef } from 'react';
-import { Workflow, Undo2, Redo2, FileCode2, Play, Trash2, Trophy, Crosshair, Plus } from 'lucide-react';
+import { Users, Workflow, Undo2, Redo2, FileCode2, Play, Trash2, Trophy, Crosshair, Plus } from 'lucide-react';
 import GraphCanvas, { types, positionOf } from './components/GraphCanvas.jsx';
 import NodeEditor from './components/NodeEditor.jsx';
 import BlueprintYamlPanel from './components/BlueprintYamlPanel.jsx';
 import SimulationPanel from './components/SimulationPanel.jsx';
 import Settings from './components/Settings.jsx';
+import teamsYaml from './examples/teams.yml?raw';
+import { parse } from './yaml.js';
 import { defaults, template } from './match.js';
 import { normalizeBlueprint, validateBlueprint } from './blueprintSchema.js';
 
@@ -143,6 +145,7 @@ export default function App() {
           <h3>Modèles</h3>
           {Object.entries({
             battle: ['Battle royale', Trophy],
+            teams: ['Arène 2 contre 2', Users],
             capture: ['Capture de zone', Crosshair],
             empty: ['Graphe vierge', Plus],
           }).map(([key, [label, Icon]]) => (
@@ -150,7 +153,7 @@ export default function App() {
               key={key}
               className="tool"
               onClick={() => {
-                load(template(key));
+                load(key === 'teams' ? parse(teamsYaml) : template(key));
                 setTab('Partie');
               }}
             >
