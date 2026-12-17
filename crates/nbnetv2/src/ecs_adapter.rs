@@ -187,9 +187,29 @@ impl ServerEcsAdapter
         max_peers: usize,
     ) -> io::Result<Self>
     {
+        Self::bind(
+            Endpoint::new([0, 0, 0, 0], port),
+            protocol,
+            spawn_player,
+            handle_command,
+            remove_player,
+            max_peers,
+        )
+    }
+
+    /// Same as [`ServerEcsAdapter::new`], listening on one local address.
+    pub fn bind(
+        address: Endpoint,
+        protocol: impl Into<String>,
+        spawn_player: impl FnMut(&mut Registry, u32) -> Entity + 'static,
+        handle_command: impl FnMut(&mut Registry, Entity, &Event) + 'static,
+        remove_player: impl FnMut(&mut Registry, Entity) + 'static,
+        max_peers: usize,
+    ) -> io::Result<Self>
+    {
         Ok(Self
         {
-            server:         Server::new(port, protocol, max_peers)?,
+            server:         Server::bind(address, protocol, max_peers)?,
             spawn_player:   Box::new(spawn_player),
             handle_command: Box::new(handle_command),
             remove_player:  Box::new(remove_player),
@@ -1017,6 +1037,19 @@ pub mod detail
             if !decode_input_packet(event, &mut records)
             { return true; }
             self.last_frame.insert(event.peer_id, self.frame);
+            if event.delivery == Delivery::UnreliableOrdered
+            {
+                // A state frame lists every held input: it replaces the previous one, so a
+                // client sending ever new key codes cannot grow this map without bound.
+                let peer = event.peer_id;
+                self.states.retain(|key, _| {
+                    key.peer != peer
+                        || matches!(
+                            InputAction::from_u8(key.key.action),
+                            Some(InputAction::Pressed | InputAction::Released | InputAction::PressedRepeat)
+                        )
+                });
+            }
             for record in records
             {
                 let key = PeerInputKey
@@ -1368,6 +1401,48 @@ mod tests
         assert_eq!(decoded, records);
         event.delivery = Delivery::UnreliableOrdered;
         assert!(!decode_input_packet(&event, &mut decoded));
+    }
+
+    #[test]
+    fn state_frames_replace_each_other()
+    {
+        let mut relay = ServerInputRelay::default();
+        relay.begin_frame();
+        for code in 0..50
+        {
+            let record = InputRecord
+            {
+                key: InputKey
+                {
+                    device: 1,
+                    action: InputAction::Down as u8,
+                    code,
+                },
+                button: true,
+                ..Default::default()
+            };
+            let mut packet = PacketWriter::new();
+            assert!(encode_input_packet(&[record], &mut packet));
+            assert!(relay.receive(&Event
+            {
+                event_type: EventType::Message,
+                peer_id:    1,
+                delivery:   Delivery::UnreliableOrdered,
+                data:       packet.data().to_vec(),
+            }));
+        }
+        let held = (0..50)
+            .filter(|&code| {
+                let query = InputQuery
+                {
+                    device: 1,
+                    action: InputAction::Down as u8,
+                    code,
+                };
+                relay.query(Some(1), &query, &InputValue::default()).unwrap().button
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(held, [49], "only the last frame's inputs are kept");
     }
 
     #[test]

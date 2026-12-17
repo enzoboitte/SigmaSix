@@ -10,6 +10,7 @@ pub mod packet;
 pub use packet::*;
 pub mod udp_socket;
 pub use udp_socket::*;
+mod crypto;
 pub mod network;
 pub use network::*;
 pub mod ecs_adapter;

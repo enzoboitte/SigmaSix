@@ -219,7 +219,7 @@ enum End
     Exit,
 }
 
-/// `game` (menu) | `game solo` | `game host [port] [rules.yml]` | `game join <ip> [port]`
+/// `game` (menu) | `game solo` | `game host [ip] [port] [rules.yml]` | `game join <ip> [port]`
 fn main()
 {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -256,15 +256,20 @@ fn main()
         }
         Some("host") =>
         {
-            // Any order: the `.yml`/`.yaml` argument is the Blueprint rules file, the other the port.
-            let (rules, rest): (Vec<_>, Vec<_>) = args[1..]
-                .iter()
-                .partition(|a| a.ends_with(".yml") || a.ends_with(".yaml"));
-            let port = rest
-                .first()
-                .map_or(DEFAULT_PORT, |p| p.parse().expect("invalid port"));
+            // Any order: `.yml`/`.yaml` = Blueprint rules, an IPv4 = listen address, else the port.
+            let (mut ip, mut port, mut rules) = ("0.0.0.0", DEFAULT_PORT, None);
+            for arg in &args[1..]
+            {
+                if arg.ends_with(".yml") || arg.ends_with(".yaml")
+                { rules = Some(arg.clone()); }
+                else if arg.parse::<std::net::Ipv4Addr>().is_ok()
+                { ip = arg; }
+                else
+                { port = arg.parse().expect("invalid port"); }
+            }
+            let address = nbnetv2::Endpoint::from_ipv4(ip, port).expect("invalid IPv4 address");
             open_window(cfg, false);
-            play(Server::new(port, rules.first().map(|s| s.to_string())), cfg);
+            play(Server::new(address, rules), cfg);
         }
         Some("join") =>
         {
@@ -277,7 +282,7 @@ fn main()
         Some(other) =>
         {
             eprintln!(
-                "unknown mode `{other}`\nusage: game [solo | host [port] [rules.yml] | join <ip> [port]]"
+                "unknown mode `{other}`\nusage: game [solo | host [ip] [port] [rules.yml] | join <ip> [port]]"
             );
             std::process::exit(2);
         }

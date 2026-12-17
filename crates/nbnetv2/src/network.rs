@@ -4,6 +4,10 @@
 //! Wire header (16 bytes, little-endian): magic `u16`, version `u8`, packet
 //! type `u8`, session `u64`, sequence `u32`, followed by the payload.
 //!
+//! Handshake: `Hello` (protocol, client key) -> `Challenge` (cookie) -> `Hello` (protocol,
+//! client key, cookie) -> `Welcome` (peer id, server key). The cookie stops spoofed
+//! addresses from taking player slots. After it, every payload is encrypted (see `crypto`).
+//!
 //! Errors raised as exceptions in C++ (invalid arguments, socket failures)
 //! are returned as `io::Error`.
 
@@ -13,14 +17,17 @@ use std::hash::{BuildHasher, Hasher};
 use std::io;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use x25519_dalek::EphemeralSecret;
+
+use crate::crypto::{self, Cipher, Key, KEY_SIZE};
 use crate::packet::{PacketReader, PacketWriter, MAX_DATAGRAM_SIZE};
 use crate::udp_socket::{Endpoint, UdpSocket};
 
 /// Largest message payload accepted by [`Server::send`] / [`Client::send`].
-pub const MAX_MESSAGE_SIZE: usize = MAX_DATAGRAM_SIZE - WIRE_HEADER_SIZE;
+pub const MAX_MESSAGE_SIZE: usize = MAX_DATAGRAM_SIZE - WIRE_HEADER_SIZE - crypto::OVERHEAD;
 
 const WIRE_MAGIC: u16               = 0x4E32;
-const WIRE_VERSION: u8              = 1;
+const WIRE_VERSION: u8              = 2;
 const WIRE_HEADER_SIZE: usize       = 16;
 const MAX_PENDING_RELIABLE: usize   = 256;
 const RELIABLE_RECEIVE_WINDOW: u32  = 256;
@@ -28,6 +35,16 @@ const RETRANSMIT_INTERVAL: Duration = Duration::from_millis(100);
 const KEEPALIVE_INTERVAL: Duration  = Duration::from_secs(1);
 const CONNECTION_TIMEOUT: Duration  = Duration::from_secs(10);
 const HANDSHAKE_INTERVAL: Duration  = Duration::from_millis(250);
+/// A cookie is valid for its period and the next one.
+const COOKIE_PERIOD_SECS: u64       = 10;
+/// Datagrams read per poll; a flood waits in the socket buffer instead of freezing the frame.
+const MAX_DATAGRAMS_PER_POLL: usize = 1024;
+/// Packets per second accepted from one connected peer (also the burst size). A client
+/// sends about 4 per frame at 60 FPS, retransmissions included.
+const PEER_PACKET_RATE: f32         = 600.0;
+/// Connections from one IP address. Not 1: players behind the same box (home, LAN)
+/// share an address.
+const MAX_PEERS_PER_ADDRESS: usize  = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
@@ -94,6 +111,8 @@ enum PacketType
     /// Server status request, answered without connecting (server list).
     Ping,
     Pong,
+    /// Server -> client: cookie to send back in the next `Hello`.
+    Challenge,
 }
 
 impl PacketType
@@ -112,6 +131,7 @@ impl PacketType
             8 => Self::Disconnect,
             9 => Self::Ping,
             10 => Self::Pong,
+            11 => Self::Challenge,
             _ => return None,
         })
     }
@@ -248,6 +268,8 @@ struct ReliableChannel
 #[derive(Default)]
 struct Transport
 {
+    /// Set at the handshake; nothing is sent or accepted without it.
+    cipher:          Option<Cipher>,
     reliable:        ReliableChannel,
     next_unreliable: u32,
     last_unreliable: u32,
@@ -256,6 +278,61 @@ struct Transport
 
 impl Transport
 {
+    fn with_cipher(cipher: Cipher) -> Self
+    {
+        Self
+        {
+            cipher: Some(cipher),
+            ..Self::default()
+        }
+    }
+
+    /// Clear header + encrypted payload. The header is authenticated with the payload.
+    fn seal(&mut self, packet_type: PacketType, session: u64, sequence: u32, payload: &[u8]) -> Option<Vec<u8>>
+    {
+        let mut bytes = encode(packet_type, session, sequence, &[])?;
+        let sealed    = self.cipher.as_mut()?.seal(&bytes, payload)?;
+        if bytes.len() + sealed.len() > MAX_DATAGRAM_SIZE
+        { return None; }
+        bytes.extend(sealed);
+        Some(bytes)
+    }
+
+    /// Sends an empty encrypted packet (ack, keep-alive, disconnect).
+    fn send_control(
+        &mut self,
+        socket: &mut UdpSocket,
+        target: Endpoint,
+        packet_type: PacketType,
+        session: u64,
+        sequence: u32,
+    ) -> io::Result<()>
+    {
+        let bytes = self
+            .seal(packet_type, session, sequence, &[])
+            .ok_or_else(|| io::Error::other("nbnetv2: no session key"))?;
+        socket.send_to(target, &bytes)?;
+        Ok(())
+    }
+
+    /// Replaces the payload with its decrypted content; `false` for a forged or altered packet.
+    fn open(&self, datagram: &[u8], packet: &mut WirePacket) -> bool
+    {
+        let plain = self
+            .cipher
+            .as_ref()
+            .and_then(|c| c.open(&datagram[..WIRE_HEADER_SIZE], &packet.payload));
+        match plain
+        {
+            Some(plain) =>
+            {
+                packet.payload = plain;
+                true
+            }
+            None => false,
+        }
+    }
+
     fn send(
         &mut self,
         socket: &mut UdpSocket,
@@ -275,7 +352,7 @@ impl Transport
         { (self.reliable.next_outgoing, PacketType::Reliable) }
         else
         { (self.next_unreliable, PacketType::Unreliable) };
-        let Some(bytes) = encode(packet_type, session, sequence, message)
+        let Some(bytes) = self.seal(packet_type, session, sequence, message)
         else
         { return Ok(false); };
         socket.send_to(target, &bytes)?;
@@ -346,13 +423,12 @@ impl Transport
                 }
                 else
                 { return Ok(false); }
-                send_packet(
+                self.send_control(
                     socket,
                     target,
                     PacketType::Acknowledge,
                     session,
                     packet.sequence,
-                    &[],
                 )?;
                 Ok(true)
             }
@@ -389,10 +465,32 @@ struct Peer
     session:         u64,
     nonce:           u32,
     endpoint:        Endpoint,
+    /// Server public key of this connection, resent if the `Welcome` is lost.
+    public:          Key,
     transport:       Transport,
     last_seen:       Instant,
     last_keep_alive: Instant,
+    /// Rate limit: packets still allowed, refilled at `PEER_PACKET_RATE` per second.
+    budget:          f32,
+    budget_at:       Instant,
 }
+
+impl Peer
+{
+    fn allow_packet(&mut self, now: Instant) -> bool
+    {
+        let refill     = now.duration_since(self.budget_at).as_secs_f32() * PEER_PACKET_RATE;
+        self.budget    = (self.budget + refill).min(PEER_PACKET_RATE);
+        self.budget_at = now;
+        if self.budget < 1.0
+        { return false; }
+        self.budget -= 1.0;
+        true
+    }
+}
+
+fn same_bytes(a: &[u8], b: &[u8]) -> bool
+{ a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0 }
 
 /// Accepts connections from [`Client`]s speaking the same protocol string.
 pub struct Server
@@ -402,6 +500,9 @@ pub struct Server
     max_peers:    usize,
     next_peer_id: u32,
     peers:        Vec<Peer>,
+    /// Signs the connection cookies.
+    secret:       Key,
+    started:      Instant,
 }
 
 impl Server
@@ -415,8 +516,12 @@ impl Server
         Ok(())
     }
 
-    /// Binds to `0.0.0.0:port` (0 = ephemeral port).
+    /// Binds to `0.0.0.0:port` (every interface; 0 = ephemeral port).
     pub fn new(port: u16, protocol: impl Into<String>, max_peers: usize) -> io::Result<Self>
+    { Self::bind(Endpoint::new([0, 0, 0, 0], port), protocol, max_peers) }
+
+    /// Binds to one local address (`0.0.0.0` = every interface).
+    pub fn bind(address: Endpoint, protocol: impl Into<String>, max_peers: usize) -> io::Result<Self>
     {
         let protocol = protocol.into();
         validate_protocol(&protocol)?;
@@ -428,7 +533,7 @@ impl Server
             ));
         }
         let mut socket = UdpSocket::new();
-        socket.bind(Endpoint::from_ipv4("0.0.0.0", port)?)?;
+        socket.bind(address)?;
         Ok(Self
         {
             socket,
@@ -436,6 +541,8 @@ impl Server
             max_peers,
             next_peer_id: 1,
             peers: Vec::new(),
+            secret: crypto::random_key(),
+            started: Instant::now(),
         })
     }
 
@@ -450,6 +557,7 @@ impl Server
     {
         let mut payload = PacketWriter::new();
         payload.write_u32(peer.id);
+        payload.write_bytes(&peer.public);
         send_packet(
             socket,
             peer.endpoint,
@@ -464,9 +572,12 @@ impl Server
     {
         let mut events = Vec::new();
         let now        = Instant::now();
-        while let Some(datagram) = self.socket.receive()?
+        for _ in 0..MAX_DATAGRAMS_PER_POLL
         {
-            let Some(packet) = decode(&datagram.payload)
+            let Some(datagram) = self.socket.receive()?
+            else
+            { break; };
+            let Some(mut packet) = decode(&datagram.payload)
             else
             { continue; };
             let sender     = datagram.sender;
@@ -496,10 +607,18 @@ impl Server
 
             if packet.packet_type == PacketType::Hello && packet.session == 0
             {
-                let mut hello = PacketReader::new(&packet.payload);
-                let protocol  = match hello.read_string()
+                let mut hello      = PacketReader::new(&packet.payload);
+                let mut client_key = [0u8; KEY_SIZE];
+                let mut token      = [0u8; KEY_SIZE];
+                let Some(protocol) = hello.read_string()
+                else
+                { continue; };
+                if !hello.read_bytes(&mut client_key)
+                { continue; }
+                let has_token = match hello.remaining()
                 {
-                    Some(protocol) if hello.remaining() == 0 => protocol,
+                    0 => false,
+                    KEY_SIZE => hello.read_bytes(&mut token),
                     _ => continue,
                 };
                 if protocol != self.protocol
@@ -535,7 +654,33 @@ impl Server
                     }
                     continue;
                 }
-                if self.peers.len() >= self.max_peers
+
+                // Stateless cookie: only a client receiving at `sender` can answer it.
+                let epoch   = now.duration_since(self.started).as_secs() / COOKIE_PERIOD_SECS;
+                let mut address = sender.address.to_vec();
+                address.extend(sender.port.to_le_bytes());
+                let cookie  = |epoch| crypto::cookie(&self.secret, &address, packet.sequence, &client_key, epoch);
+                let valid   = has_token
+                    && (same_bytes(&token, &cookie(epoch))
+                        || (epoch > 0 && same_bytes(&token, &cookie(epoch - 1))));
+                if !valid
+                {
+                    send_packet(
+                        &mut self.socket,
+                        sender,
+                        PacketType::Challenge,
+                        0,
+                        packet.sequence,
+                        &cookie(epoch),
+                    )?;
+                    continue;
+                }
+                let same_address = self
+                    .peers
+                    .iter()
+                    .filter(|p| p.endpoint.address == sender.address)
+                    .count();
+                if self.peers.len() >= self.max_peers || same_address >= MAX_PEERS_PER_ADDRESS
                 {
                     send_packet(
                         &mut self.socket,
@@ -558,15 +703,21 @@ impl Server
                     peer_id           = self.next_peer_id;
                     self.next_peer_id = self.next_peer_id.wrapping_add(1);
                 }
+                let Some((cipher, public)) = Cipher::server(&client_key)
+                else
+                { continue; };
                 let peer = Peer
                 {
                     id: peer_id,
                     session,
                     nonce: packet.sequence,
                     endpoint: sender,
-                    transport: Transport::default(),
+                    public,
+                    transport: Transport::with_cipher(cipher),
                     last_seen: now,
                     last_keep_alive: now,
+                    budget: PEER_PACKET_RATE,
+                    budget_at: now,
                 };
                 Self::welcome(&mut self.socket, &peer)?;
                 self.peers.push(peer);
@@ -577,9 +728,12 @@ impl Server
             let Some(index) = peer_index
             else
             { continue; };
-            if packet.session != self.peers[index].session
+            let peer = &mut self.peers[index];
+            if packet.session != peer.session
+                || !peer.allow_packet(now)
+                || !peer.transport.open(&datagram.payload, &mut packet)
             { continue; }
-            self.peers[index].last_seen = now;
+            peer.last_seen = now;
 
             match packet.packet_type
             {
@@ -617,13 +771,12 @@ impl Server
             }
             if now.duration_since(peer.last_keep_alive) >= KEEPALIVE_INTERVAL
             {
-                send_packet(
+                peer.transport.send_control(
                     &mut self.socket,
                     peer.endpoint,
                     PacketType::KeepAlive,
                     peer.session,
                     0,
-                    &[],
                 )?;
                 peer.last_keep_alive = now;
             }
@@ -662,14 +815,13 @@ impl Server
         let Some(index) = self.peers.iter().position(|p| p.id == peer_id)
         else
         { return Ok(()); };
-        let peer = self.peers.remove(index);
-        send_packet(
+        let mut peer = self.peers.remove(index);
+        peer.transport.send_control(
             &mut self.socket,
             peer.endpoint,
             PacketType::Disconnect,
             peer.session,
             0,
-            &[],
         )
     }
 }
@@ -683,6 +835,10 @@ pub struct Client
     nonce:           u32,
     session:         u64,
     id:              u32,
+    /// Key exchange in progress: secret until the `Welcome`, public key, server cookie.
+    secret:          Option<EphemeralSecret>,
+    public:          Key,
+    cookie:          Option<Key>,
     transport:       Transport,
     connect_started: Instant,
     last_hello:      Instant,
@@ -705,6 +861,9 @@ impl Client
             nonce: 0,
             session: 0,
             id: 0,
+            secret: None,
+            public: [0; KEY_SIZE],
+            cookie: None,
             transport: Transport::default(),
             connect_started: now,
             last_hello: now,
@@ -717,6 +876,9 @@ impl Client
     {
         let mut payload = PacketWriter::new();
         payload.write_string(&self.protocol);
+        payload.write_bytes(&self.public);
+        if let Some(cookie) = &self.cookie
+        { payload.write_bytes(cookie); }
         send_packet(
             &mut self.socket,
             server,
@@ -749,6 +911,10 @@ impl Client
         self.server = Some(server);
         self.nonce  = random_nonce();
         self.reset_connection();
+        let (secret, public) = crypto::key_pair();
+        self.secret = Some(secret);
+        self.public = public;
+        self.cookie = None;
         self.connect_started = Instant::now();
         self.send_hello(server)
     }
@@ -761,13 +927,31 @@ impl Client
         else
         { return Ok(events); };
 
-        while let Some(datagram) = self.socket.receive()?
+        for _ in 0..MAX_DATAGRAMS_PER_POLL
         {
+            let Some(datagram) = self.socket.receive()?
+            else
+            { break; };
             if datagram.sender != server
             { continue; }
-            let Some(packet) = decode(&datagram.payload)
+            let Some(mut packet) = decode(&datagram.payload)
             else
             { continue; };
+
+            if packet.packet_type == PacketType::Challenge
+                && packet.session == 0
+                && packet.sequence == self.nonce
+                && self.session == 0
+            {
+                let mut cookie = [0u8; KEY_SIZE];
+                if packet.payload.len() == KEY_SIZE
+                {
+                    cookie.copy_from_slice(&packet.payload);
+                    self.cookie = Some(cookie);
+                    self.send_hello(server)?;
+                }
+                continue;
+            }
 
             if packet.packet_type == PacketType::Reject
                 && packet.session == 0
@@ -782,15 +966,23 @@ impl Client
             {
                 if packet.session == 0 || (self.session != 0 && packet.session != self.session)
                 { continue; }
-                let mut payload = PacketReader::new(&packet.payload);
-                let id          = match payload.read_u32()
+                let mut payload    = PacketReader::new(&packet.payload);
+                let mut server_key = [0u8; KEY_SIZE];
+                let id             = match payload.read_u32()
                 {
-                    Some(id) if payload.remaining() == 0 => id,
+                    Some(id) if payload.read_bytes(&mut server_key) && payload.remaining() == 0 => id,
                     _ => continue,
                 };
-                self.id = id;
                 if self.session == 0
                 {
+                    let Some(cipher) = self
+                        .secret
+                        .take()
+                        .and_then(|secret| Cipher::client(secret, &self.public, &server_key))
+                    else
+                    { continue; };
+                    self.transport       = Transport::with_cipher(cipher);
+                    self.id              = id;
                     self.session         = packet.session;
                     self.last_seen       = now;
                     self.last_keep_alive = now;
@@ -799,7 +991,9 @@ impl Client
                 continue;
             }
 
-            if self.session == 0 || packet.session != self.session
+            if self.session == 0
+                || packet.session != self.session
+                || !self.transport.open(&datagram.payload, &mut packet)
             { continue; }
             self.last_seen = now;
             match packet.packet_type
@@ -847,13 +1041,12 @@ impl Client
         {
             if now.duration_since(self.last_keep_alive) >= KEEPALIVE_INTERVAL
             {
-                send_packet(
+                self.transport.send_control(
                     &mut self.socket,
                     server,
                     PacketType::KeepAlive,
                     self.session,
                     0,
-                    &[],
                 )?;
                 self.last_keep_alive = now;
             }
@@ -898,16 +1091,12 @@ impl Client
         else
         { return Ok(()); };
         let session = self.session;
+        let bytes   = self.transport.seal(PacketType::Disconnect, session, 0, &[]);
         self.reset_connection();
         self.server = None;
-        send_packet(
-            &mut self.socket,
-            server,
-            PacketType::Disconnect,
-            session,
-            0,
-            &[],
-        )
+        if let Some(bytes) = bytes
+        { self.socket.send_to(server, &bytes)?; }
+        Ok(())
     }
 }
 
@@ -962,8 +1151,11 @@ impl Pinger
     {
         let mut pongs = Vec::new();
         // Errors (e.g. ICMP "port unreachable" on some systems) mean no answer.
-        while let Ok(Some(datagram)) = self.socket.receive()
+        for _ in 0..MAX_DATAGRAMS_PER_POLL
         {
+            let Ok(Some(datagram)) = self.socket.receive()
+            else
+            { break; };
             let Some(packet) = decode(&datagram.payload)
             else
             { continue; };
@@ -1122,6 +1314,114 @@ mod tests
             s.iter()
                 .any(|e| e.event_type == EventType::Disconnected && e.peer_id == peer_id)
         });
+    }
+
+    /// Raw `Hello` as a client would send it, optionally with a cookie.
+    fn hello(nonce: u32, key: &Key, cookie: Option<&[u8]>) -> Vec<u8>
+    {
+        let mut payload = PacketWriter::new();
+        payload.write_string("nbnetv2-test");
+        payload.write_bytes(key);
+        if let Some(cookie) = cookie
+        { payload.write_bytes(cookie); }
+        encode(PacketType::Hello, 0, nonce, payload.data()).unwrap()
+    }
+
+    #[test]
+    fn spoofed_or_malformed_hellos_take_no_slot()
+    {
+        let mut server = Server::new(0, "nbnetv2-test", 1).unwrap();
+        let target     = Endpoint::new([127, 0, 0, 1], server.local_port().unwrap());
+        let mut raw    = UdpSocket::new();
+        raw.bind(Endpoint::new([127, 0, 0, 1], 0)).unwrap();
+        let (_, key) = crypto::key_pair();
+
+        // Garbage, truncated and cookie-less or wrong-cookie hellos.
+        for bytes in [
+            vec![0xff; 40],
+            hello(1, &key, None)[..WIRE_HEADER_SIZE + 3].to_vec(),
+            hello(1, &key, None),
+            hello(2, &key, Some(&[7; KEY_SIZE])),
+        ]
+        { raw.send_to(target, &bytes).unwrap(); }
+        let mut challenges = Vec::new();
+        for _ in 0..100
+        {
+            assert!(server.poll().unwrap().is_empty());
+            while let Some(d) = raw.receive().unwrap()
+            { challenges.push(decode(&d.payload).unwrap()); }
+            if challenges.len() == 2
+            { break; }
+            sleep(Duration::from_millis(5));
+        }
+        assert!(server.peers.is_empty(), "no peer without a valid cookie");
+        assert!(challenges.iter().all(|c| c.packet_type == PacketType::Challenge));
+
+        // Echoing the cookie from the real address connects.
+        let cookie = challenges.iter().find(|c| c.sequence == 1).unwrap().payload.clone();
+        raw.send_to(target, &hello(1, &key, Some(&cookie))).unwrap();
+        let mut connected = false;
+        for _ in 0..100
+        {
+            connected |= server.poll().unwrap().iter().any(|e| e.event_type == EventType::Connected);
+            if connected
+            { break; }
+            sleep(Duration::from_millis(5));
+        }
+        assert!(connected && server.peers.len() == 1);
+    }
+
+    #[test]
+    fn connections_per_address_are_limited()
+    {
+        let mut server = Server::new(0, "nbnetv2-test", 16).unwrap();
+        let port       = server.local_port().unwrap();
+        let mut clients: Vec<Client> = (0..MAX_PEERS_PER_ADDRESS + 1)
+            .map(|_| Client::new("nbnetv2-test").unwrap())
+            .collect();
+        for client in &mut clients
+        { client.connect(Endpoint::new([127, 0, 0, 1], port)).unwrap(); }
+        let mut rejected = 0;
+        for _ in 0..200
+        {
+            server.poll().unwrap();
+            for client in &mut clients
+            {
+                rejected += client
+                    .poll()
+                    .unwrap()
+                    .iter()
+                    .filter(|e| e.event_type == EventType::Disconnected)
+                    .count();
+            }
+            if rejected == 1 && clients.iter().filter(|c| c.connected()).count() == MAX_PEERS_PER_ADDRESS
+            { break; }
+            sleep(Duration::from_millis(5));
+        }
+        assert_eq!(server.peers.len(), MAX_PEERS_PER_ADDRESS);
+        assert_eq!(rejected, 1, "the extra connection from the same address is refused");
+    }
+
+    #[test]
+    fn peer_packet_rate_is_limited()
+    {
+        let now      = Instant::now();
+        let mut peer = Peer
+        {
+            id:              1,
+            session:         1,
+            nonce:           1,
+            endpoint:        Endpoint::new([127, 0, 0, 1], 1),
+            public:          [0; KEY_SIZE],
+            transport:       Transport::default(),
+            last_seen:       now,
+            last_keep_alive: now,
+            budget:          PEER_PACKET_RATE,
+            budget_at:       now,
+        };
+        let allowed = (0..2000).filter(|_| peer.allow_packet(now)).count();
+        assert_eq!(allowed, PEER_PACKET_RATE as usize);
+        assert!(peer.allow_packet(now + Duration::from_millis(10)), "refills over time");
     }
 
     #[test]

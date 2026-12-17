@@ -242,7 +242,8 @@ impl NetBackend for Local
 /// Authoritative server: simulates, never draws, replicates changes to every peer.
 pub struct Server
 {
-    port:  u16,
+    /// Local address to listen on (`0.0.0.0` = every interface).
+    address: Endpoint,
     /// Blueprint rules YAML (`tools/blueprint` export) installed at start.
     rules: Option<String>,
     net:   Option<(ServerEcsAdapter, EcsRegistryReplicationServer)>,
@@ -251,11 +252,11 @@ pub struct Server
 
 impl Server
 {
-    pub fn new(port: u16, rules: Option<String>) -> Self
+    pub fn new(address: Endpoint, rules: Option<String>) -> Self
     {
         Self
         {
-            port,
+            address,
             rules,
             net: None,
             tick: 0,
@@ -274,8 +275,8 @@ impl NetBackend for Server
     fn start(&mut self, cfg: &NetConfig, _reg: &mut Registry) -> io::Result<()>
     {
         let spawn  = cfg.spawn.clone();
-        let mut server = ServerEcsAdapter::with_default_peers(
-            self.port,
+        let mut server = ServerEcsAdapter::bind(
+            self.address,
             PROTOCOL,
             move |r, peer| {
                 let e = match &spawn
@@ -288,6 +289,7 @@ impl NetBackend for Server
             },
             |_, _, _| {},
             |r, e| r.destroy(e),
+            16,
         )?;
         if let Some(path) = &self.rules
         {
@@ -299,7 +301,8 @@ impl NetBackend for Server
         let mut replication = EcsRegistryReplicationServer::new();
         cfg.register_server(&mut replication)?;
         println!(
-            "[net] server listening on UDP port {}",
+            "[net] server listening on UDP {}:{}",
+            std::net::Ipv4Addr::from(self.address.address),
             server.local_port()?
         );
         self.net = Some((server, replication));
@@ -511,7 +514,7 @@ mod tests
         use sigma_blueprint::DisplayMessage;
 
         let mut world = Registry::new();
-        let mut server = adapter(Server::new(0, Some("../sigma_blueprint/tests/fixtures/duel.yml".into())));
+        let mut server = adapter(Server::new(Endpoint::new([0, 0, 0, 0], 0), Some("../sigma_blueprint/tests/fixtures/duel.yml".into())));
         server.start(&mut world).unwrap();
         let port = server.backend.net.as_ref().unwrap().0.local_port().unwrap();
         let mut clients = [(); 2].map(|_| {
@@ -554,7 +557,7 @@ mod tests
     fn server_replicates_to_client_and_reads_its_input()
     {
         let mut server_reg = Registry::new();
-        let mut server     = adapter(Server::new(0, None));
+        let mut server     = adapter(Server::new(Endpoint::new([0, 0, 0, 0], 0), None));
         server.start(&mut server_reg).unwrap();
         let port = server.backend.net.as_ref().unwrap().0.local_port().unwrap();
         assert!(!server.renders() && server.simulates());
