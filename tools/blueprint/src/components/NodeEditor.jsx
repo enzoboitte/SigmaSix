@@ -503,11 +503,21 @@ export default function NodeEditor({ bp, node, onChange, disabled = false }) {
             )}
             {metric === 'killsEvery' ? (
               <>
-                <NumberField id="kill-interval" label="Nombre de kills par palier" min={1} max={9999}
+                <NumberField
+                  id="kill-interval"
+                  label="Nombre de kills par palier"
+                  min={1}
+                  max={9999}
                   value={node.condition.every}
-                  onValue={every => emit({condition: {...node.condition, every}})} />
-                <p className="field-hint">Reliez l’événement Élimination à cette condition.
-                  {node.condition.every > 0 && ' Vrai à ' + [1,2,3].map(i=>i*node.condition.every).join(', ') + '… kills pour chaque joueur.'}</p>
+                  onValue={(every) => emit({ condition: { ...node.condition, every } })}
+                />
+                <p className="field-hint">
+                  Reliez l’événement Élimination à cette condition.
+                  {node.condition.every > 0 &&
+                    ' Vrai à ' +
+                      [1, 2, 3].map((i) => i * node.condition.every).join(', ') +
+                      '… kills pour chaque joueur.'}
+                </p>
               </>
             ) : metric === 'state' ? (
               <label className="field">

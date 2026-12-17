@@ -506,6 +506,51 @@ mod tests
     }
 
     #[test]
+    fn blueprint_messages_reach_each_client_alongside_snapshots()
+    {
+        use sigma_blueprint::DisplayMessage;
+
+        let mut world = Registry::new();
+        let mut server = adapter(Server::new(0, Some("../sigma_blueprint/tests/fixtures/duel.yml".into())));
+        server.start(&mut world).unwrap();
+        let port = server.backend.net.as_ref().unwrap().0.local_port().unwrap();
+        let mut clients = [(); 2].map(|_| {
+            let mut r = Registry::new();
+            let mut client = adapter(Client::new(Endpoint::new([127, 0, 0, 1], port)));
+            client.start(&mut r).unwrap();
+            (client, r)
+        });
+        let mut labels = Vec::new();
+        for _ in 0..400
+        {
+            server.begin_frame(&mut world);
+            server.end_frame(&mut world);
+            labels.clear();
+            for (client, r) in &mut clients
+            {
+                client.begin_frame(r);
+                let Some(id) = client.backend.inbox else { continue; };
+                let inbox = r.get_untracked::<BlueprintInbox>(id);
+                if local_player(r).is_none() || !inbox.0.iter().any(|m| matches!(m, DisplayMessage::Announcement(_)))
+                { continue; }
+                for message in &inbox.0
+                {
+                    if let DisplayMessage::Show { file, id, text } = message
+                    {
+                        assert_eq!((file.as_str(), id.as_str()), ("match.yml", "status"));
+                        labels.push(text.clone());
+                    }
+                }
+            }
+            if labels.len() == clients.len()
+            { break; }
+            sleep(Duration::from_millis(5));
+        }
+        labels.sort();
+        assert_eq!(labels, ["J1 · 2", "J2 · 2"]);
+    }
+
+    #[test]
     fn server_replicates_to_client_and_reads_its_input()
     {
         let mut server_reg = Registry::new();

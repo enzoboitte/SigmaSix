@@ -125,8 +125,9 @@ fn compound_conditions_hud_and_wait()
 {
     let src = BATTLE
         .replace(
-            "min: 3\n      max: 3",
-            r#"min: 1
+            "metric: killsEvery\n      every: 3\n      min: ~\n      max: ~",
+            r#"metric: kills
+      min: 1
       max: ~
       mode: all
       tests:
@@ -215,4 +216,31 @@ fn canceled_countdown_and_leave_context()
     step(&mut g, &mut r, 100);
     assert_eq!(g.messages(), ["J1 leaves · 1 · overtime"]);
     assert_eq!(g.state().phase, "overtime");
+}
+
+#[test]
+fn kill_milestones_are_per_player_and_survive_wait()
+{
+    let source=BATTLE.replace("max: 8","max: 12")
+        .replace("  - from: kill\n    to: streak","  - from: kill\n    to: delay\n  - from: delay\n    to: streak")
+        .replace("edges:", "  - id: delay\n    type: action\n    actions:\n      - type: wait\n        amount: 1\nedges:");
+    assert!(Blueprint::parse(&source.replace("every: 3", "every: 0")).is_err());
+    let (mut g, mut r, ids) = game(&source, 12);
+    step(&mut g, &mut r, 5000);
+    for (i, &id) in ids[2..].iter().enumerate()
+    {
+        r.add(
+            id,
+            Damage {
+                attacker: Some(ids[usize::from(i >= 7)]),
+                amount:   100,
+            },
+        );
+    }
+    step(&mut g, &mut r, 999);
+    assert_eq!(r.get_untracked::<Stats>(ids[0]).score, 0);
+    step(&mut g, &mut r, 1);
+    assert_eq!(r.get_untracked::<Stats>(ids[0]).score, 20);
+    assert_eq!(r.get_untracked::<Stats>(ids[1]).score, 10);
+    assert_eq!(g.state().variables["bonus"], "3");
 }

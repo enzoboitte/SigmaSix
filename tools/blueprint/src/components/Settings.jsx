@@ -115,7 +115,9 @@ export default function Settings({ bp, update }) {
       {error && <p className="message-error">{error}</p>}
       {bp.ui ? (
         <>
-          <p>{bp.ui.file}</p>
+          <p className="field-hint">
+            Sur chaque client, placez l’écran dans <code>assets/ui/{bp.ui.file}</code>.
+          </p>
           <code>{bp.ui.labels.map((l) => l.id).join(' · ')}</code>
         </>
       ) : (

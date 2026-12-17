@@ -278,10 +278,11 @@ export class Match {
     const v = this.values(actor);
     const x = v[c.metric === 'variable' ? c.variable : c.metric];
     const main =
-      c.metric === 'killsEvery' ? killCount > 0 && killCount % c.every === 0 :
-      c.metric === 'state'
-        ? x === c.state
-        : (c.min == null || x >= c.min) && (c.max == null || x <= c.max);
+      c.metric === 'killsEvery'
+        ? killCount > 0 && killCount % c.every === 0
+        : c.metric === 'state'
+          ? x === c.state
+          : (c.min == null || x >= c.min) && (c.max == null || x <= c.max);
     const results = [
       main,
       ...(c.tests ?? []).map((t) => compare(v[t.key], t.op, this.format(t.value, actor))),
@@ -303,7 +304,8 @@ export class Match {
         continue;
       }
       let branch = null;
-      if (node.type === 'condition') branch = String(this.condition(node.condition, ctx.actor, ctx.killCount));
+      if (node.type === 'condition')
+        branch = String(this.condition(node.condition, ctx.actor, ctx.killCount));
       this.note((node.label || node.id) + (branch ? (branch === 'true' ? ' · vrai' : ' · faux') : ''));
       if (node.type === 'action') {
         let paused = false;

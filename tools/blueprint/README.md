@@ -16,11 +16,15 @@ Depuis `tools/blueprint`, lancer `npm ci` puis `npm run dev`. Le site fonctionne
 5. Les variables de partie sont partagées. Utiliser un identifiant sans espace, par exemple `captures`. Les compteurs `score`, `kills` et `deaths` sont individuels. Le simulateur avance manuellement et surligne le parcours. Toute modification du graphe réinitialise la simulation.
 6. Dans **YAML**, télécharger le fichier pour conserver le graphe, ses positions et les règles. Recharger ce fichier pour reprendre le travail. L’historique d’annulation reste en mémoire pendant la session.
 
+## Déclencher une prime tous les trois kills
+
+Relier **Événement → Élimination** à **Condition → Tous les N kills** et régler le palier à 3. Relier la sortie **Vrai** à l’action ou à la condition suivante. Le modèle Battle royale utilise ce montage. Chaque joueur a son propre compteur. La branche est vraie à 3, 6, 9… éliminations et fausse à zéro. Une attente entre l’événement et le test conserve le compteur au moment du kill.
+
 ## Lier un écran
 
 Dans UI Editor, placer des éléments **Label** avec des **Id** uniques, puis exporter l’écran. Dans **Partie → Écran UI Editor**, importer son YAML. Ajouter une action **Afficher un texte UI**, choisir le Label, le destinataire et le message, par exemple `{player} · {score} pts · {state}`. Un message vide reprend le texte du Label. Les valeurs sont recalculées pour chaque destinataire. **Masquer un texte UI** retire le texte.
 
-La définition du mini-jeu conserve le nom du fichier, les identifiants et les textes par défaut. Garder le YAML de l’écran pour sa mise en page et le réimporter après modification. La simulation affiche les valeurs résolues sans reproduire la mise en page du jeu.
+La définition du mini-jeu conserve le nom du fichier, les identifiants et les textes par défaut. Sur chaque client, placer le YAML de l’écran dans `assets/ui/` sous le nom importé. Le serveur envoie les textes et leur cible. Le client lit localement les positions, les ancrages et les styles. Réimporter l’écran après modification des identifiants ou des textes par défaut. La simulation affiche les valeurs résolues sans reproduire la mise en page du jeu.
 
 ## Vérification
 

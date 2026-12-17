@@ -79,8 +79,8 @@ struct Member
 #[derive(Default, Clone, Copy)]
 struct Context
 {
-    actor:  Option<Entity>,
-    victim: Option<Entity>,
+    actor:      Option<Entity>,
+    victim:     Option<Entity>,
     // Snapshot the triggering kill even if several kills are queued or a branch waits.
     kill_count: Option<u64>,
 }
@@ -171,7 +171,14 @@ impl Game
         {
             self.schedule(Job {
                 node,
-                ctx: Context { actor, victim, kill_count: actor.filter(|_|event=="kill").and_then(|id|self.players.get(&id)).map(|p|p.stats.kills) },
+                ctx: Context {
+                    actor,
+                    victim,
+                    kill_count: actor
+                        .filter(|_| event == "kill")
+                        .and_then(|id| self.players.get(&id))
+                        .map(|p| p.stats.kills),
+                },
                 index: 0,
                 due: self.now,
             })?;
@@ -342,7 +349,13 @@ impl Game
         let val = self.value(key, id).unwrap_or_default();
         let primary = if metric == "killsEvery"
         {
-            let count = ctx.kill_count.or_else(||id.and_then(|id|self.players.get(&id)).map(|p|p.stats.kills)).unwrap_or(0);
+            let count = ctx
+                .kill_count
+                .or_else(|| {
+                    id.and_then(|id| self.players.get(&id))
+                        .map(|p| p.stats.kills)
+                })
+                .unwrap_or(0);
             count > 0 && count.is_multiple_of(c["every"].as_int() as u64)
         }
         else if metric == "state"
@@ -746,7 +759,7 @@ impl Game
             self.schedule(Job {
                 node,
                 ctx: Context {
-                    actor:  Some(id),
+                    actor: Some(id),
                     ..Context::default()
                 },
                 due: self.now,

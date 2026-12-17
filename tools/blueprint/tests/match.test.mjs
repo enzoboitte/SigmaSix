@@ -142,3 +142,23 @@ test('la simulation interrompt une boucle immédiate', () => {
   bp.edges.push({ from: 'welcome', to: 'welcome' });
   assert.throws(() => setup(bp), /Boucle/);
 });
+
+test('les paliers sont individuels, y compris si plusieurs kills arrivent avant le parcours', () => {
+  const bp = template();
+  bp.rules.max = 12;
+  const c = bp.nodes.find((n) => n.id === 'streak').condition;
+  const m = setup(bp, 12);
+  const [a, b, ...others] = m.players;
+  assert.equal(m.condition(c, a), false);
+  for (const victim of others.slice(0, 7)) m.damage(victim, 100, a);
+  for (const victim of others.slice(7, 9)) m.damage(victim, 100, b);
+  m.run();
+  assert.equal(a.score, 20);
+  assert.equal(b.score, 0);
+  m.damage(others[9], 100, b);
+  m.run();
+  assert.equal(b.score, 10);
+  assert.equal(m.variables.bonus, 3);
+  c.every = 0;
+  assert.ok(validateBlueprint(bp).some((error) => error.includes('intervalle')));
+});

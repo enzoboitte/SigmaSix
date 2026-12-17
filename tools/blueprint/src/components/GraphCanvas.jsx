@@ -60,12 +60,13 @@ function lines(n) {
     const c = n.condition;
     const metric = c.metric === 'variable' ? c.variable : METRICS[c.metric];
     const main =
-      c.metric === 'killsEvery' ? 'Tous les ' + (c.every ?? '?') + ' kills' :
-      c.metric === 'state'
-        ? 'État = ' + c.state
-        : c.min != null && c.min === c.max
-          ? metric + ' = ' + c.min
-          : (c.min == null ? '' : c.min + ' ≤ ') + metric + (c.max == null ? '' : ' ≤ ' + c.max);
+      c.metric === 'killsEvery'
+        ? 'Tous les ' + (c.every ?? '?') + ' kills'
+        : c.metric === 'state'
+          ? 'État = ' + c.state
+          : c.min != null && c.min === c.max
+            ? metric + ' = ' + c.min
+            : (c.min == null ? '' : c.min + ' ≤ ') + metric + (c.max == null ? '' : ' ≤ ' + c.max);
     return [
       main,
       ...(c.tests ?? []).map((t) =>
@@ -150,7 +151,10 @@ export default function GraphCanvas({ flow, trace, bp, selected, select, update,
     ? nodes.map((n) => ({ ...n, className: trace.includes(n.id) ? 'executed' : '' }))
     : nodes;
   return (
-    <ReactFlow onInit={instance=>{flow.current=instance;}}
+    <ReactFlow
+      onInit={(instance) => {
+        flow.current = instance;
+      }}
       nodes={visible}
       edges={edges}
       nodeTypes={nodeTypes}

@@ -17,7 +17,7 @@ test('UI Editor, simulation et export', async ({ page: p }) => {
       'Elements:\n  - Type: Panel\n    Children:\n      - Type: Label\n        Id: status\n        Text: Chrono\n',
     ),
   });
-  await expect(p.locator('.settings code')).toHaveText('status');
+  await expect(p.locator('.settings code').last()).toHaveText('status');
   await p.getByText('Annonce', { exact: true }).click();
   await p.getByLabel("Type de l'action 1").selectOption('showText');
   await p.getByLabel('Message', { exact: true }).fill('Temps {roundTime}');
@@ -58,4 +58,18 @@ test('connexion, déplacement et annulation', async ({ page: p }) => {
   await expect.poll(async () => (await node.boundingBox()).x).toBeGreaterThan(a.x + 90);
   await p.getByTitle('Annuler', { exact: true }).click();
   await expect.poll(async () => (await node.boundingBox()).x).toBeCloseTo(a.x, 0);
+});
+
+test('le palier modifié dans le graphe est exporté et simulé', async ({ page: p }) => {
+  await p.getByText('Palier de kills', { exact: true }).click();
+  await p.getByLabel('Nombre de kills par palier').fill('2');
+  await expect(p.locator('.block').getByText('Tous les 2 kills')).toBeVisible();
+  await p.locator('.tabs').getByText('YAML').click();
+  await expect(p.locator('textarea')).toHaveValue(/every: 2/);
+  await p.getByText('Simuler', { exact: true }).click();
+  for (let i = 0; i < 5; i++) await p.getByText('+ Joueur').click();
+  await p.getByText('+30 s', { exact: true }).click();
+  for (let i = 0; i < 4; i++)
+    await p.locator('.sim-panel button:enabled').filter({ hasText: 'Éliminer' }).first().click();
+  await expect(p.locator('.sim-panel')).toContainText('4 élim. · 20 pts');
 });

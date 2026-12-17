@@ -38,11 +38,12 @@ nodes:
       y: 185
   - id: streak
     type: condition
-    label: Trois éliminations ?
+    label: Palier de kills
     condition:
-      metric: kills
-      min: 3
-      max: 3
+      metric: killsEvery
+      every: 3
+      min: ~
+      max: ~
     position:
       x: 295
       y: 185
